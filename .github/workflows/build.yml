@@ -43,7 +43,7 @@ jobs:
       - name: Compiler l'APK
         run: |
           set +e
-          flutter build apk --release 2>&1 | tee build.log
+          flutter build apk --release --build-number=${{ github.run_number }} 2>&1 | tee build.log
           status=${PIPESTATUS[0]}
           if [ "$status" -ne 0 ]; then
             msg=$( (grep -A 30 "What went wrong" build.log || tail -n 40 build.log) | head -n 45 | sed ':a;N;$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g')
