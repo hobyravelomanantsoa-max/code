@@ -7,7 +7,9 @@ import '../../core/otp/otp.dart';
 import '../../vault/account.dart';
 import '../../core/crypto/vault_crypto.dart';
 import '../../vault/vault_store.dart';
+import '../add/add_account_screen.dart';
 import '../lock/lock_screen.dart';
+import '../widgets/gradient_button.dart';
 import '../theme/app_theme.dart';
 
 class AccountsScreen extends StatefulWidget {
@@ -55,6 +57,42 @@ class _AccountsScreenState extends State<AccountsScreen> {
     );
   }
 
+  void _snack(String text) => ScaffoldMessenger.of(context)
+      .showSnackBar(SnackBar(content: Text(text), duration: const Duration(seconds: 2)));
+
+  Future<void> _save() => widget.store.save(widget.vaultKey, widget.data);
+
+  Future<void> _add() async {
+    final added = await Navigator.push<List<Account>>(
+      context,
+      MaterialPageRoute(builder: (_) => AddAccountScreen(existing: _accounts, groups: widget.data.groups)),
+    );
+    if (added == null || added.isEmpty) return;
+    setState(() => _accounts.addAll(added));
+    await _save();
+    final n = added.length;
+    if (mounted) _snack('$n compte${n > 1 ? 's' : ''} ajouté${n > 1 ? 's' : ''} au coffre');
+  }
+
+  Future<void> _edit(Account a) async {
+    final result = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.bg,
+      builder: (_) => _EditSheet(account: a, groups: widget.data.groups),
+    );
+    if (result == null) return;
+    if (result == 'delete') {
+      setState(() => _accounts.remove(a));
+      await _save();
+      if (mounted) _snack('Compte supprimé');
+    } else {
+      setState(() {});
+      await _save();
+      if (mounted) _snack('Compte modifié');
+    }
+  }
+
   Future<void> _copy(Account a) async {
     await Clipboard.setData(ClipboardData(text: a.currentCode()));
     if (!mounted) return;
@@ -67,13 +105,20 @@ class _AccountsScreenState extends State<AccountsScreen> {
   Widget build(BuildContext context) {
     final now = DateTime.now();
     return Scaffold(
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: _add,
+        backgroundColor: AppColors.a1,
+        foregroundColor: Colors.white,
+        icon: const Icon(Icons.add),
+        label: const Text('Ajouter'),
+      ),
       body: SafeArea(
         child: Column(
           children: [
             _Header(count: _accounts.length, onLock: _lock),
             Expanded(
               child: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 100),
                 children: [
                   TextField(
                     onChanged: (v) => setState(() => _query = v),
@@ -101,17 +146,17 @@ class _AccountsScreenState extends State<AccountsScreen> {
                     ),
                   ),
                   for (final a in _visible)
-                    _AccountCard(account: a, now: now, onCopy: () => _copy(a)),
+                    _AccountCard(account: a, now: now, onCopy: () => _copy(a), onEdit: () => _edit(a)),
                   if (_visible.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.all(40),
-                      child: Text('Aucun compte ne correspond.',
+                    Padding(
+                      padding: const EdgeInsets.all(40),
+                      child: Text(_accounts.isEmpty ? 'Aucun compte. Touchez « Ajouter » pour commencer.' : 'Aucun compte ne correspond.',
                           textAlign: TextAlign.center,
-                          style: TextStyle(color: AppColors.muted)),
+                          style: const TextStyle(color: AppColors.muted)),
                     ),
                   const SizedBox(height: 16),
                   const Text(
-                    'Version de test (phase 1) : coffre chiffré, comptes fictifs.',
+                    'Version de test (phase 2) : imports. Gardez encore vos anciennes apps.',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: AppColors.muted, fontSize: 12),
                   ),
@@ -198,10 +243,11 @@ class _Header extends StatelessWidget {
 }
 
 class _AccountCard extends StatelessWidget {
-  const _AccountCard({required this.account, required this.now, required this.onCopy});
+  const _AccountCard({required this.account, required this.now, required this.onCopy, required this.onEdit});
   final Account account;
   final DateTime now;
   final VoidCallback onCopy;
+  final VoidCallback onEdit;
 
   @override
   Widget build(BuildContext context) {
@@ -242,6 +288,12 @@ class _AccountCard extends StatelessWidget {
                         child: Text(a.group, style: TextStyle(color: gc, fontSize: 12)),
                       ),
                     ],
+                    IconButton(
+                      onPressed: onEdit,
+                      tooltip: 'Modifier',
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(Icons.more_horiz, color: AppColors.muted, size: 20),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 2),
@@ -287,6 +339,100 @@ class _AccountCard extends StatelessWidget {
               side: const BorderSide(color: AppColors.line),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Feuille de modification : renvoie 'save', 'delete' ou null.
+class _EditSheet extends StatefulWidget {
+  const _EditSheet({required this.account, required this.groups});
+  final Account account;
+  final List<String> groups;
+
+  @override
+  State<_EditSheet> createState() => _EditSheetState();
+}
+
+class _EditSheetState extends State<_EditSheet> {
+  late final _issuer = TextEditingController(text: widget.account.issuer);
+  late final _label = TextEditingController(text: widget.account.label);
+  late String _group = widget.account.group;
+
+  @override
+  void dispose() {
+    _issuer.dispose();
+    _label.dispose();
+    super.dispose();
+  }
+
+  Future<void> _delete() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Supprimer ce compte ?'),
+        content: const Text(
+            'Le compte sera retiré du coffre. Sans autre sauvegarde, vous perdrez ces codes.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Annuler')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: TextButton.styleFrom(foregroundColor: AppColors.warn),
+            child: const Text('Supprimer'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true && mounted) Navigator.pop(context, 'delete');
+  }
+
+  void _save() {
+    final a = widget.account;
+    if (_issuer.text.trim().isNotEmpty) a.issuer = _issuer.text.trim();
+    a.label = _label.text.trim();
+    a.group = _group;
+    Navigator.pop(context, 'save');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final groups = {...widget.groups, if (_group.isNotEmpty) _group}.toList();
+    return Padding(
+      padding: EdgeInsets.fromLTRB(16, 20, 16, 24 + MediaQuery.of(context).viewInsets.bottom),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text('Modifier le compte', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 16),
+          TextField(controller: _issuer, decoration: const InputDecoration(hintText: 'Émetteur')),
+          const SizedBox(height: 10),
+          TextField(controller: _label, decoration: const InputDecoration(hintText: 'Compte')),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              const Text('Groupe'),
+              const Spacer(),
+              DropdownButton<String>(
+                value: _group,
+                underline: const SizedBox.shrink(),
+                items: [
+                  for (final g in groups) DropdownMenuItem(value: g, child: Text(g)),
+                  const DropdownMenuItem(value: '', child: Text('Sans groupe')),
+                ],
+                onChanged: (v) => setState(() => _group = v ?? ''),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          GradientButton(label: 'Enregistrer', onPressed: _save),
+          const SizedBox(height: 8),
+          TextButton(
+            onPressed: _delete,
+            style: TextButton.styleFrom(foregroundColor: AppColors.warn),
+            child: const Text('Supprimer ce compte'),
           ),
         ],
       ),
