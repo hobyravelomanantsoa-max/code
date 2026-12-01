@@ -5,18 +5,23 @@ import 'package:flutter/services.dart';
 
 import '../../core/otp/otp.dart';
 import '../../vault/account.dart';
-import '../../vault/demo_accounts.dart';
+import '../../core/crypto/vault_crypto.dart';
+import '../../vault/vault_store.dart';
+import '../lock/lock_screen.dart';
 import '../theme/app_theme.dart';
 
 class AccountsScreen extends StatefulWidget {
-  const AccountsScreen({super.key});
+  const AccountsScreen({super.key, required this.store, required this.vaultKey, required this.data});
+  final VaultStore store;
+  final VaultKey vaultKey;
+  final VaultData data;
 
   @override
   State<AccountsScreen> createState() => _AccountsScreenState();
 }
 
 class _AccountsScreenState extends State<AccountsScreen> {
-  final List<Account> _accounts = demoAccounts();
+  List<Account> get _accounts => widget.data.accounts;
   late final Timer _timer;
   String _query = '';
   String _group = 'Tous';
@@ -44,6 +49,12 @@ class _AccountsScreenState extends State<AccountsScreen> {
           '${a.issuer} ${a.label}'.toLowerCase().contains(_query.toLowerCase()))
       .toList();
 
+  void _lock() {
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute(builder: (_) => LockScreen(store: widget.store)),
+    );
+  }
+
   Future<void> _copy(Account a) async {
     await Clipboard.setData(ClipboardData(text: a.currentCode()));
     if (!mounted) return;
@@ -59,7 +70,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
       body: SafeArea(
         child: Column(
           children: [
-            _Header(count: _accounts.length),
+            _Header(count: _accounts.length, onLock: _lock),
             Expanded(
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
@@ -100,7 +111,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
                     ),
                   const SizedBox(height: 16),
                   const Text(
-                    'Version de test (phase 0) : comptes fictifs uniquement.',
+                    'Version de test (phase 1) : coffre chiffré, comptes fictifs.',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: AppColors.muted, fontSize: 12),
                   ),
@@ -115,8 +126,9 @@ class _AccountsScreenState extends State<AccountsScreen> {
 }
 
 class _Header extends StatelessWidget {
-  const _Header({required this.count});
+  const _Header({required this.count, required this.onLock});
   final int count;
+  final VoidCallback onLock;
 
   @override
   Widget build(BuildContext context) {
@@ -169,9 +181,7 @@ class _Header extends StatelessWidget {
             ),
           ),
           OutlinedButton.icon(
-            onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('Le verrouillage arrive en phase 3')),
-            ),
+            onPressed: onLock,
             icon: const Icon(Icons.lock_outline, size: 16),
             label: const Text('Verrouiller'),
             style: OutlinedButton.styleFrom(
