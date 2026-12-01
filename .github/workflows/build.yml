@@ -1,0 +1,72 @@
+name: Construire l'APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Générer la partie Android (premier build)
+        run: |
+          if [ ! -d android ]; then
+            flutter create --platforms=android --org com.coffremfa --project-name mfa_vault .
+            rm -f test/widget_test.dart
+          fi
+
+      - name: Clé de signature stable (facultatif)
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_DEBUG_KEYSTORE }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            mkdir -p ~/.android
+            echo "$KEYSTORE_B64" | base64 -d > ~/.android/debug.keystore
+          fi
+
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - run: flutter test
+
+      - name: Compiler l'APK
+        run: |
+          flutter build apk --release
+          cp build/app/outputs/flutter-apk/app-release.apk coffre-mfa.apk
+
+      - name: QR code d'installation
+        run: |
+          sudo apt-get install -y qrencode > /dev/null
+          URL="https://github.com/${{ github.repository }}/releases/latest/download/coffre-mfa.apk"
+          qrencode -s 10 -m 2 -o qr-installation.png "$URL"
+          {
+            echo "## Installer sur votre téléphone"
+            echo '```'
+            qrencode -t UTF8 -m 2 "$URL"
+            echo '```'
+            echo "Lien direct : $URL"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: Version de test ${{ github.run_number }}
+          make_latest: true
+          files: |
+            coffre-mfa.apk
+            qr-installation.png
