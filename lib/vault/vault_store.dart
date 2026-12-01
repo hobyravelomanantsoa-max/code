@@ -58,9 +58,15 @@ class VaultStore {
     return VaultData.fromJson(jsonDecode(clear) as Map<String, dynamic>);
   }
 
-  /// Écriture atomique : fichier temporaire puis renommage.
-  Future<void> save(VaultKey key, VaultData data) async {
+  /// Écriture atomique : fichier temporaire puis renommage. Renvoie le contenu chiffré.
+  Future<String> save(VaultKey key, VaultData data) async {
     final sealed = await VaultCrypto.seal(jsonEncode(data.toJson()), key);
+    await writeSealed(sealed);
+    return sealed;
+  }
+
+  /// Remplace le coffre par un contenu chiffré (restauration).
+  Future<void> writeSealed(String sealed) async {
     final tmp = File('${file.path}.tmp');
     await tmp.writeAsString(sealed, flush: true);
     await tmp.rename(file.path);

@@ -6,20 +6,28 @@ import 'package:flutter/services.dart';
 import '../../core/auth/biometric.dart';
 import '../../core/config/prefs.dart';
 import '../../core/config/settings.dart';
+import '../../core/crypto/vault_crypto.dart';
+import '../../vault/vault_store.dart';
+import '../backup/backup_screen.dart';
 import '../theme/app_theme.dart';
 
 /// Écran Paramètres, construit à partir de la liste déclarative settingDefs.
 class SettingsScreen extends StatefulWidget {
-  const SettingsScreen({super.key, required this.groups});
-  final List<String> groups;
+  const SettingsScreen({super.key, required this.store, required this.vaultKey, required this.data, required this.onChanged});
+  final VaultStore store;
+  final VaultKey vaultKey;
+  final VaultData data;
+  final VoidCallback onChanged;
+
+  List<String> get groups => data.groups;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  // Catégories gérées à part (Apparence) ou pas encore disponibles (phase 4).
-  static const _hidden = {'Apparence', 'Sauvegarde', 'Export'};
+  // Catégorie gérée à part, avec aperçu.
+  static const _hidden = {'Apparence'};
   late final _hex = TextEditingController(text: appPrefs.prefs.customAccent);
   String? _hexError;
 
@@ -259,7 +267,28 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _appearance(),
           for (final c in categories) ...[
             _title(c),
-            _card([for (final d in settingDefs.where((d) => d.category == c)) _row(d)]),
+            _card([
+              for (final d in settingDefs.where((d) => d.category == c)) _row(d),
+              if (c == 'Sauvegarde')
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: OutlinedButton.icon(
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => BackupScreen(
+                          store: widget.store,
+                          vaultKey: widget.vaultKey,
+                          data: widget.data,
+                          onChanged: widget.onChanged,
+                        ),
+                      ),
+                    ),
+                    icon: const Icon(Icons.backup_outlined),
+                    label: const Text('Sauvegarder, restaurer, exporter'),
+                  ),
+                ),
+            ]),
           ],
           _title('Profil de configuration'),
           _card([
@@ -273,9 +302,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
               child: const Text('Réinitialiser les paramètres'),
             ),
           ]),
-          const SizedBox(height: 8),
-          Text('Sauvegarde et export : disponibles en phase 4.',
-              textAlign: TextAlign.center, style: TextStyle(color: AppColors.muted, fontSize: 12)),
         ],
       ),
     );

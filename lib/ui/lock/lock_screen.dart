@@ -1,13 +1,19 @@
+import 'dart:convert';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/auth/biometric.dart';
+import '../../core/backup/backup_service.dart';
 import '../../core/config/prefs.dart';
 import '../../core/crypto/vault_crypto.dart';
 import '../../vault/demo_accounts.dart';
 import '../../vault/vault_store.dart';
 import '../accounts/accounts_screen.dart';
+import '../backup/password_dialog.dart';
 import '../theme/app_theme.dart';
 import '../widgets/gradient_button.dart';
+import '../../version.dart';
 
 /// Premier lancement : création du mot de passe maître.
 /// Lancements suivants : déverrouillage par mot de passe ou empreinte.
@@ -143,6 +149,34 @@ class _LockScreenState extends State<LockScreen> {
       await BiometricService.clear();
       await appPrefs.update((p) => p.bioEnabled = false);
       setState(() => _error = 'Empreinte à réactiver : utilisez le mot de passe');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// Premier lancement : recréer le coffre à partir d'un fichier .mfabak.
+  Future<void> _restore() async {
+    final res = await FilePicker.platform.pickFiles(withData: true);
+    final bytes = res?.files.single.bytes;
+    if (bytes == null || !mounted) return;
+    final sealed = utf8.decode(bytes, allowMalformed: true);
+    final pw = await askPassword(context,
+        title: 'Mot de passe de la sauvegarde',
+        message: 'Ce mot de passe deviendra le mot de passe maître du coffre.');
+    if (pw == null) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final (key, data) = await BackupService.open(sealed, pw);
+      await widget.store.writeSealed(sealed);
+      await appPrefs.update((p) => p.failedAttempts = 0);
+      _open(key, data);
+    } on WrongPasswordException {
+      setState(() => _error = 'Mot de passe de la sauvegarde incorrect');
+    } on FormatException catch (e) {
+      setState(() => _error = e.message);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -292,19 +326,27 @@ class _LockScreenState extends State<LockScreen> {
                         child: Text(_error ?? '', textAlign: TextAlign.center, style: TextStyle(color: AppColors.warn)),
                       ),
                     ),
-                    if (_setup)
+                    if (_setup) ...[
                       Text(
                         'Le mot de passe ne peut pas être récupéré. Notez-le en lieu sûr.',
                         textAlign: TextAlign.center,
                         style: TextStyle(color: AppColors.muted, fontSize: 13),
-                      )
-                    else
+                      ),
+                      const SizedBox(height: 8),
+                      TextButton.icon(
+                        onPressed: _busy ? null : _restore,
+                        icon: const Icon(Icons.restore),
+                        label: const Text('Restaurer une sauvegarde'),
+                      ),
+                    ] else
                       TextButton.icon(
                         onPressed: _busy ? null : _forgot,
                         icon: const Icon(Icons.help_outline, size: 18),
                         label: const Text('Mot de passe oublié'),
                         style: TextButton.styleFrom(foregroundColor: AppColors.muted),
                       ),
+                    const SizedBox(height: 16),
+                    Text('Version $appVersion', style: TextStyle(color: AppColors.muted, fontSize: 12)),
                   ],
                 ),
               ),

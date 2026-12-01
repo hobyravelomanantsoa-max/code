@@ -8,7 +8,9 @@ import '../../core/otp/otp.dart';
 import '../../vault/account.dart';
 import '../../core/crypto/vault_crypto.dart';
 import '../../vault/vault_store.dart';
+import '../../core/backup/backup_service.dart';
 import '../add/add_account_screen.dart';
+import '../backup/backup_screen.dart';
 import '../lock/lock_screen.dart';
 import '../settings/settings_screen.dart';
 import '../widgets/gradient_button.dart';
@@ -93,7 +95,14 @@ class _AccountsScreenState extends State<AccountsScreen> with WidgetsBindingObse
   Future<void> _openSettings() async {
     await Navigator.push(
       context,
-      MaterialPageRoute(builder: (_) => SettingsScreen(groups: widget.data.groups)),
+      MaterialPageRoute(
+        builder: (_) => SettingsScreen(
+          store: widget.store,
+          vaultKey: widget.vaultKey,
+          data: widget.data,
+          onChanged: () => setState(() {}),
+        ),
+      ),
     );
     _lastTouch = DateTime.now();
     if (mounted) setState(() {});
@@ -132,7 +141,36 @@ class _AccountsScreenState extends State<AccountsScreen> with WidgetsBindingObse
   void _snack(String text) => ScaffoldMessenger.of(context)
       .showSnackBar(SnackBar(content: Text(text), duration: const Duration(seconds: 2)));
 
-  Future<void> _save() => widget.store.save(widget.vaultKey, widget.data);
+  Future<void> _save() async {
+    final sealed = await widget.store.save(widget.vaultKey, widget.data);
+    await BackupService(widget.store).autoSnapshot(sealed);
+  }
+
+  /// Rappel quand aucune sauvegarde externe récente n'existe.
+  bool get _needsBackup {
+    if (_accounts.isEmpty) return false;
+    final mode = appPrefs.settings['restoreReminder'];
+    if (mode == 'never') return false;
+    final last = appPrefs.prefs.lastExternalBackup;
+    if (last == null) return true;
+    return DateTime.now().difference(last).inDays >= (mode == 'month' ? 30 : 90);
+  }
+
+  Future<void> _openBackup() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => BackupScreen(
+          store: widget.store,
+          vaultKey: widget.vaultKey,
+          data: widget.data,
+          onChanged: () => setState(() {}),
+        ),
+      ),
+    );
+    _lastTouch = DateTime.now();
+    if (mounted) setState(() {});
+  }
 
   Future<void> _add() async {
     final added = await Navigator.push<List<Account>>(
@@ -207,6 +245,28 @@ class _AccountsScreenState extends State<AccountsScreen> with WidgetsBindingObse
                       hintText: 'Rechercher un compte, service…',
                     ),
                   ),
+                  if (_needsBackup)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: Material(
+                        color: AppColors.warn.withValues(alpha: 0.10),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          side: BorderSide(color: AppColors.warn.withValues(alpha: 0.45)),
+                        ),
+                        child: ListTile(
+                          onTap: _openBackup,
+                          leading: Icon(Icons.backup_outlined, color: AppColors.warn),
+                          title: Text(
+                            appPrefs.prefs.lastExternalBackup == null
+                                ? 'Aucune sauvegarde externe'
+                                : 'Sauvegarde externe ancienne',
+                            style: TextStyle(color: AppColors.warn, fontWeight: FontWeight.w600),
+                          ),
+                          subtitle: const Text('Touchez pour sauvegarder vos comptes hors du téléphone.'),
+                        ),
+                      ),
+                    ),
                   const SizedBox(height: 12),
                   SizedBox(
                     height: 40,
@@ -244,7 +304,7 @@ class _AccountsScreenState extends State<AccountsScreen> with WidgetsBindingObse
                     ),
                   const SizedBox(height: 16),
                   Text(
-                    'Version de test (phase 3). Touchez un compte pour afficher son code.',
+                    'Touchez un compte pour afficher son code.',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: AppColors.muted, fontSize: 12),
                   ),

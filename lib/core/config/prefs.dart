@@ -19,6 +19,7 @@ class Prefs {
     Map<String, String>? groupColors,
     this.failedAttempts = 0,
     this.bioEnabled = false,
+    this.lastExternalBackup,
   })  : settings = settings ?? AppSettings(),
         groupColors = groupColors ?? Map.of(defaultGroupColors);
 
@@ -27,6 +28,7 @@ class Prefs {
   Map<String, String> groupColors;
   int failedAttempts;
   bool bioEnabled;
+  DateTime? lastExternalBackup;
 
   Map<String, dynamic> toJson() => {
         ...settings.toProfileJson(),
@@ -34,6 +36,7 @@ class Prefs {
         'groupColors': groupColors,
         'failedAttempts': failedAttempts,
         'bioEnabled': bioEnabled,
+        'lastExternalBackup': lastExternalBackup?.toIso8601String(),
       };
 
   factory Prefs.fromJson(Map<String, dynamic> j) {
@@ -51,6 +54,7 @@ class Prefs {
       groupColors: raw is Map ? colors : null,
       failedAttempts: j['failedAttempts'] is int ? j['failedAttempts'] as int : 0,
       bioEnabled: j['bioEnabled'] == true,
+      lastExternalBackup: j['lastExternalBackup'] is String ? DateTime.tryParse(j['lastExternalBackup'] as String) : null,
     );
   }
 

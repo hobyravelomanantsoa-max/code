@@ -23,10 +23,10 @@ const List<SettingDef> settingDefs = [
   SettingDef('accent', 'Apparence', "Couleur d'accent", {'violet': 'Violet', 'bleu': 'Bleu', 'vert': 'Vert', 'orange': 'Orange', 'rose': 'Rose', 'custom': 'Couleur libre'}, 'violet'),
   SettingDef('background', 'Apparence', 'Fond', {'nuit': 'Nuit violette', 'ardoise': 'Ardoise', 'oled': 'Noir OLED'}, 'nuit'),
   SettingDef('codeSize', 'Apparence', 'Taille des codes', {'normal': 'Normale', 'big': 'Grande'}, 'normal'),
-  SettingDef('autoBackup', 'Sauvegarde', 'Sauvegarde automatique', {'change': 'À chaque modification', 'daily': 'Quotidienne', 'off': 'Désactivée'}, 'change'),
-  SettingDef('keepVersions', 'Sauvegarde', 'Versions gardées', {'5': '5', '10': '10', '30': '30'}, '10'),
+  SettingDef('autoBackup', 'Sauvegarde', 'Copies automatiques dans le téléphone', {'change': 'À chaque modification', 'daily': 'Une par jour', 'off': 'Désactivées'}, 'change'),
+  SettingDef('keepVersions', 'Sauvegarde', 'Copies gardées', {'5': '5', '10': '10', '30': '30'}, '10'),
   SettingDef('backupPassword', 'Sauvegarde', 'Mot de passe de sauvegarde', {'same': 'Identique au coffre', 'separate': 'Distinct'}, 'same'),
-  SettingDef('restoreReminder', 'Sauvegarde', 'Rappel de test de restauration', {'never': 'Jamais', 'month': 'Mensuel', 'quarter': 'Trimestriel'}, 'quarter'),
+  SettingDef('restoreReminder', 'Sauvegarde', 'Rappel de sauvegarde externe', {'never': 'Jamais', 'month': 'Mensuel', 'quarter': 'Trimestriel'}, 'quarter'),
   SettingDef('allowPlainExport', 'Export', "Autoriser l'export en clair", _yesNo, 'non'),
 ];
 
