@@ -4,14 +4,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/auth/biometric.dart';
+import '../../core/backup/backup_service.dart';
 import '../../core/config/prefs.dart';
 import '../../core/config/settings.dart';
 import '../../core/crypto/vault_crypto.dart';
 import '../../vault/vault_store.dart';
 import '../backup/backup_screen.dart';
 import '../theme/app_theme.dart';
+import '../widgets/gradient_button.dart';
+import '../widgets/proto.dart';
 
-/// Écran Paramètres, construit à partir de la liste déclarative settingDefs.
+/// Écran Paramètres, à l'identique du prototype : Apparence, sections de
+/// réglages générées depuis settingDefs, Organisation des groupes, Profil.
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({
     super.key,
@@ -22,32 +26,34 @@ class SettingsScreen extends StatefulWidget {
     this.embedded = false,
     this.onOpenBackup,
   });
-  final bool embedded;
-
-  /// Mode onglet : ouvre l'onglet Sauvegarde au lieu d'un nouvel écran.
-  final VoidCallback? onOpenBackup;
   final VaultStore store;
   final VaultKey vaultKey;
   final VaultData data;
   final VoidCallback onChanged;
+  final bool embedded;
 
-  List<String> get groups => data.groups;
+  /// Mode onglet : ouvre l'onglet Sauvegarde au lieu d'un nouvel écran.
+  final VoidCallback? onOpenBackup;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  // Catégorie gérée à part, avec aperçu.
-  static const _hidden = {'Apparence'};
   late final _hex = TextEditingController(text: appPrefs.prefs.customAccent);
+  final _newGroup = TextEditingController();
+  final _profile = TextEditingController();
   String? _hexError;
 
   @override
   void dispose() {
     _hex.dispose();
+    _newGroup.dispose();
+    _profile.dispose();
     super.dispose();
   }
+
+  void _snack(String t) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
 
   Future<void> _set(String key, String value) async {
     await appPrefs.update((p) => p.settings = p.settings.copyWith(key, value));
@@ -74,6 +80,68 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (mounted) setState(() {});
   }
 
+  Future<void> _saveVault() async {
+    final sealed = await widget.store.save(widget.vaultKey, widget.data);
+    await BackupService(widget.store).autoSnapshot(sealed);
+    widget.onChanged();
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _addGroup() async {
+    final g = _newGroup.text.trim();
+    if (g.isEmpty || widget.data.groups.contains(g)) return;
+    widget.data.groups.add(g);
+    _newGroup.clear();
+    await _saveVault();
+  }
+
+  Future<void> _deleteGroup(String g) async {
+    widget.data.groups.remove(g);
+    for (final a in widget.data.accounts) {
+      if (a.group == g) a.group = '';
+    }
+    await _saveVault();
+  }
+
+  Future<void> _copyProfile() async {
+    await Clipboard.setData(ClipboardData(
+      text: jsonEncode({
+        ...appPrefs.settings.toProfileJson(),
+        'customAccent': appPrefs.prefs.customAccent,
+        'groupColors': appPrefs.prefs.groupColors,
+        'groupes': widget.data.groups,
+      }),
+    ));
+    if (mounted) _snack('Profil copié');
+  }
+
+  Future<void> _applyProfile() async {
+    try {
+      final json = jsonDecode(_profile.text) as Map<String, dynamic>;
+      final incoming = Prefs.fromJson(json);
+      await appPrefs.update((p) {
+        p.settings = incoming.settings;
+        p.customAccent = incoming.customAccent;
+        p.groupColors = {...p.groupColors, ...incoming.groupColors};
+      });
+      final groups = json['groupes'];
+      if (groups is List) {
+        for (final g in groups.whereType<String>()) {
+          if (!widget.data.groups.contains(g)) widget.data.groups.add(g);
+        }
+        await _saveVault();
+      }
+      _profile.clear();
+      _hex.text = appPrefs.prefs.customAccent;
+      if (mounted) {
+        setState(() {});
+        _snack('Profil appliqué');
+      }
+    } catch (_) {
+      _snack('Profil illisible');
+    }
+  }
+
   Future<void> _reset() async {
     await appPrefs.update((p) {
       p.settings = AppSettings();
@@ -83,19 +151,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _hex.text = defaultCustomAccent;
     if (mounted) {
       setState(() {});
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Paramètres par défaut rétablis')));
-    }
-  }
-
-  Future<void> _copyProfile() async {
-    final json = jsonEncode({
-      ...appPrefs.settings.toProfileJson(),
-      'customAccent': appPrefs.prefs.customAccent,
-      'groupColors': appPrefs.prefs.groupColors,
-    });
-    await Clipboard.setData(ClipboardData(text: json));
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Profil copié')));
+      _snack('Paramètres par défaut rétablis');
     }
   }
 
@@ -104,93 +160,69 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget _row(SettingDef d) {
     final value = appPrefs.settings[d.key];
     final yesNo = d.options.length == 2 && d.options.containsKey('oui');
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Row(
-        children: [
-          Expanded(child: Text(d.label, style: const TextStyle(fontSize: 15))),
-          if (yesNo)
-            Switch(
-              value: value == 'oui',
-              activeTrackColor: AppColors.a1,
-              onChanged: (on) => _set(d.key, on ? 'oui' : 'non'),
-            )
-          else
-            DropdownButton<String>(
-              value: value,
-              underline: const SizedBox.shrink(),
-              borderRadius: BorderRadius.circular(12),
-              items: [for (final e in d.options.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
-              onChanged: (v) => v == null ? null : _set(d.key, v),
+    return ProtoSetRow(
+      label: d.label,
+      child: yesNo
+          ? Switch(value: value == 'oui', onChanged: (on) => _set(d.key, on ? 'oui' : 'non'))
+          : ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 190),
+              child: ProtoSelect<String>(value: value, items: d.options, onChanged: (v) => _set(d.key, v)),
             ),
-        ],
-      ),
     );
   }
 
-  Widget _card(List<Widget> children) => Container(
-        margin: const EdgeInsets.only(bottom: 8),
-        padding: const EdgeInsets.fromLTRB(16, 10, 12, 10),
-        decoration: BoxDecoration(
-          color: AppColors.surface2,
-          border: Border.all(color: AppColors.line),
-          borderRadius: BorderRadius.circular(18),
-        ),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
-      );
-
-  Widget _title(String t) => Padding(
-        padding: const EdgeInsets.fromLTRB(4, 18, 4, 8),
-        child: Text(t.toUpperCase(),
-            style: TextStyle(color: AppColors.muted, fontSize: 12, fontWeight: FontWeight.w600, letterSpacing: 0.8)),
-      );
+  Widget _tag(String g) {
+    final c = AppColors.group(g);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        border: Border.all(color: c.withValues(alpha: 0.45)),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Text(g, style: TextStyle(color: c, fontSize: 12)),
+    );
+  }
 
   Widget _appearance() {
     final s = appPrefs.settings;
-    final groups = {...widget.groups, ...appPrefs.prefs.groupColors.keys}.toList();
-    return _card([
+    final groups = widget.data.groups;
+    final firstGroup = groups.isNotEmpty ? groups.first : 'Groupe';
+    return ProtoCard(children: [
       // Aperçu en direct
       Container(
-        padding: const EdgeInsets.all(14),
-        margin: const EdgeInsets.only(top: 4, bottom: 10),
+        padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
           color: AppColors.bg,
           border: Border.all(color: AppColors.line),
           borderRadius: BorderRadius.circular(16),
         ),
-        child: Row(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Aperçu', style: TextStyle(fontWeight: FontWeight.w700, color: AppColors.ink)),
-                  const SizedBox(height: 4),
-                  Text('482 913',
-                      style: TextStyle(
-                          fontFamily: 'monospace',
-                          fontSize: AppColors.codeSize,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.accent)),
-                ],
-              ),
-            ),
-            Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(12),
-                gradient: LinearGradient(colors: [AppColors.a1, AppColors.a2]),
-              ),
-              child: const Icon(Icons.lock_open, color: Colors.white),
-            ),
+            Row(children: [
+              const Text('Aperçu', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+              const SizedBox(width: 8),
+              _tag(firstGroup),
+            ]),
+            const SizedBox(height: 8),
+            Row(children: [
+              Text('482 913',
+                  style: TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: AppColors.codeSize,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.accent,
+                  )),
+              const SizedBox(width: 10),
+              Text('12s', style: TextStyle(color: AppColors.muted, fontSize: 12)),
+            ]),
+            const SizedBox(height: 10),
+            GradientButton(label: 'Déverrouiller', onPressed: () {}),
           ],
         ),
       ),
       _row(_def('theme')),
-      const SizedBox(height: 8),
       const Text("Couleur d'accent", style: TextStyle(fontSize: 15)),
-      const SizedBox(height: 8),
       Wrap(
         spacing: 10,
         runSpacing: 10,
@@ -203,117 +235,161 @@ class _SettingsScreenState extends State<SettingsScreen> {
               onTap: () => _set('accent', e.key),
             ),
           _Swatch(
-            colors: [AppColors.parseHex(appPrefs.prefs.customAccent), Colors.white],
+            colors: [
+              AppColors.parseHex(appPrefs.prefs.customAccent),
+              Color.lerp(AppColors.parseHex(appPrefs.prefs.customAccent), Colors.white, 0.25)!,
+            ],
             selected: s['accent'] == 'custom',
             label: 'Couleur libre',
             onTap: _applyCustom,
           ),
         ],
       ),
-      const SizedBox(height: 10),
-      Row(
-        children: [
+      Row(children: [
+        Container(
+          width: 48,
+          height: 48,
+          decoration: BoxDecoration(
+            color: Prefs.isHex(_hex.text.trim()) ? AppColors.parseHex(_hex.text.trim()) : AppColors.line,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: AppColors.line),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: TextField(
+            controller: _hex,
+            maxLength: 7,
+            onChanged: (_) => setState(() {}),
+            decoration: const InputDecoration(hintText: '#RRGGBB', counterText: ''),
+          ),
+        ),
+        const SizedBox(width: 8),
+        OutlinedButton(onPressed: _applyCustom, child: const Text('Appliquer')),
+      ]),
+      if (_hexError != null) Text(_hexError!, style: TextStyle(color: AppColors.warn, fontSize: 13)),
+      const Text('Fond (thème sombre)', style: TextStyle(fontSize: 15)),
+      Row(children: [
+        for (final e in AppColors.backgrounds.entries) ...[
+          if (e.key != AppColors.backgrounds.keys.first) const SizedBox(width: 8),
           Expanded(
-            child: TextField(
-              controller: _hex,
-              maxLength: 7,
-              decoration: const InputDecoration(hintText: '#RRGGBB', counterText: '', prefixIcon: Icon(Icons.palette_outlined)),
+            child: _BgTile(
+              color: e.value[0],
+              label: _def('background').options[e.key]!,
+              selected: s['background'] == e.key,
+              onTap: () => _set('background', e.key),
             ),
           ),
-          const SizedBox(width: 8),
-          OutlinedButton(onPressed: _applyCustom, child: const Text('Appliquer')),
         ],
-      ),
-      if (_hexError != null)
-        Padding(
-          padding: const EdgeInsets.only(top: 6),
-          child: Text(_hexError!, style: TextStyle(color: AppColors.warn, fontSize: 13)),
-        ),
-      const SizedBox(height: 12),
-      _row(_def('background')),
+      ]),
       _row(_def('codeSize')),
-      const SizedBox(height: 8),
       const Text('Couleur par groupe', style: TextStyle(fontSize: 15)),
       for (final g in groups)
-        Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-              decoration: BoxDecoration(
-                border: Border.all(color: AppColors.group(g).withValues(alpha: 0.5)),
-                borderRadius: BorderRadius.circular(6),
-              ),
-              child: Text(g, style: TextStyle(color: AppColors.group(g), fontSize: 13)),
-            ),
-            const Spacer(),
-            DropdownButton<String>(
+        Row(children: [
+          _tag(g),
+          const Spacer(),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 150),
+            child: ProtoSelect<String>(
               value: appPrefs.prefs.groupColors[g] ?? 'gris',
-              underline: const SizedBox.shrink(),
-              items: [
-                for (final c in groupColorNames)
-                  DropdownMenuItem(value: c, child: Text('${c[0].toUpperCase()}${c.substring(1)}')),
-              ],
+              items: {for (final c in groupColorNames) c: '${c[0].toUpperCase()}${c.substring(1)}'},
               onChanged: (v) async {
-                if (v == null) return;
                 await appPrefs.update((p) => p.groupColors[g] = v);
                 if (mounted) setState(() {});
               },
             ),
-          ],
-        ),
+          ),
+        ]),
     ]);
   }
 
   @override
   Widget build(BuildContext context) {
-    final categories = <String>[];
-    for (final d in settingDefs) {
-      if (!_hidden.contains(d.category) && !categories.contains(d.category)) categories.add(d.category);
-    }
+    const order = ['Sécurité', 'Affichage', 'Nouveaux comptes', 'Sauvegarde', 'Export'];
     final body = ListView(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
-        children: [
-          _title('Apparence'),
-          _appearance(),
-          for (final c in categories) ...[
-            _title(c),
-            _card([
-              for (final d in settingDefs.where((d) => d.category == c)) _row(d),
-              if (c == 'Sauvegarde')
-                Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: OutlinedButton.icon(
-                    onPressed: widget.onOpenBackup ?? () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => BackupScreen(
-                          store: widget.store,
-                          vaultKey: widget.vaultKey,
-                          data: widget.data,
-                          onChanged: widget.onChanged,
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
+      children: [
+        const ProtoSection('Apparence'),
+        _appearance(),
+        for (final c in order) ...[
+          ProtoSection(c),
+          ProtoCard(children: [
+            for (final d in settingDefs.where((d) => d.category == c)) _row(d),
+            if (c == 'Sauvegarde')
+              GhostButton(
+                label: 'Sauvegarder, restaurer, exporter',
+                icon: Icons.backup_outlined,
+                onPressed: widget.onOpenBackup ??
+                    () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => BackupScreen(
+                              store: widget.store,
+                              vaultKey: widget.vaultKey,
+                              data: widget.data,
+                              onChanged: widget.onChanged,
+                            ),
+                          ),
                         ),
-                      ),
-                    ),
-                    icon: const Icon(Icons.backup_outlined),
-                    label: const Text('Sauvegarder, restaurer, exporter'),
-                  ),
-                ),
-            ]),
-          ],
-          _title('Profil de configuration'),
-          _card([
-            Text('Copiez vos réglages pour les retrouver sur un autre téléphone.',
-                style: TextStyle(color: AppColors.muted, fontSize: 13)),
-            const SizedBox(height: 10),
-            OutlinedButton.icon(onPressed: _copyProfile, icon: const Icon(Icons.copy), label: const Text('Copier le profil')),
-            TextButton(
-              onPressed: _reset,
-              style: TextButton.styleFrom(foregroundColor: AppColors.warn),
-              child: const Text('Réinitialiser les paramètres'),
-            ),
+              ),
           ]),
         ],
-      );
+        const ProtoSection('Organisation'),
+        ProtoCard(children: [
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final g in widget.data.groups)
+                Container(
+                  padding: const EdgeInsets.only(left: 12),
+                  decoration: BoxDecoration(
+                    color: AppColors.bg,
+                    border: Border.all(color: AppColors.line),
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Text(g, style: const TextStyle(fontWeight: FontWeight.w500)),
+                    IconButton(
+                      onPressed: () => _deleteGroup(g),
+                      tooltip: 'Supprimer $g',
+                      visualDensity: VisualDensity.compact,
+                      icon: Icon(Icons.close, size: 16, color: AppColors.muted),
+                    ),
+                  ]),
+                ),
+            ],
+          ),
+          Row(children: [
+            Expanded(
+              child: TextField(
+                controller: _newGroup,
+                decoration: const InputDecoration(hintText: 'Nouveau groupe'),
+                onSubmitted: (_) => _addGroup(),
+              ),
+            ),
+            const SizedBox(width: 8),
+            OutlinedButton(onPressed: _addGroup, child: const Text('Ajouter')),
+          ]),
+        ]),
+        const ProtoSection('Profil de configuration'),
+        ProtoCard(
+          text: 'Copiez vos réglages pour les appliquer sur un autre téléphone.',
+          children: [
+            GhostButton(label: 'Copier le profil', icon: Icons.copy, onPressed: _copyProfile),
+            TextField(
+              controller: _profile,
+              minLines: 3,
+              maxLines: 5,
+              style: const TextStyle(fontSize: 13),
+              decoration: const InputDecoration(hintText: 'Collez un profil ici'),
+            ),
+            GhostButton(label: 'Appliquer le profil', onPressed: _applyProfile),
+            DangerButton(label: 'Réinitialiser les paramètres', onPressed: _reset),
+          ],
+        ),
+      ],
+    );
     if (widget.embedded) return body;
     return Scaffold(appBar: AppBar(title: const Text('Paramètres')), body: body);
   }
@@ -333,13 +409,41 @@ class _Swatch extends StatelessWidget {
           onTap: onTap,
           customBorder: const CircleBorder(),
           child: Container(
-            width: 42,
-            height: 42,
+            width: 40,
+            height: 40,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              gradient: LinearGradient(colors: colors),
-              border: Border.all(color: selected ? AppColors.ink : AppColors.line, width: selected ? 3 : 1),
+              gradient: LinearGradient(colors: colors, begin: Alignment.topLeft, end: Alignment.bottomRight),
+              border: Border.all(color: selected ? AppColors.ink : Colors.transparent, width: 3),
+              boxShadow: [BoxShadow(color: AppColors.line, spreadRadius: 1)],
             ),
+          ),
+        ),
+      );
+}
+
+class _BgTile extends StatelessWidget {
+  const _BgTile({required this.color, required this.label, required this.selected, required this.onTap});
+  final Color color;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(6, 30, 6, 8),
+          decoration: BoxDecoration(
+            color: color,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: selected ? AppColors.a2 : AppColors.line, width: 2),
+          ),
+          child: Text(
+            label,
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: Color(0xFFEEEEEE), fontWeight: FontWeight.w600, fontSize: 13),
           ),
         ),
       );

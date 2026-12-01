@@ -15,6 +15,7 @@ import '../../importers/import_service.dart';
 import '../../vault/vault_store.dart';
 import '../theme/app_theme.dart';
 import '../widgets/gradient_button.dart';
+import '../widgets/proto.dart';
 import 'password_dialog.dart';
 import 'qr_export_screen.dart';
 
@@ -41,6 +42,15 @@ class BackupScreen extends StatefulWidget {
 class _BackupScreenState extends State<BackupScreen> {
   late final _service = BackupService(widget.store);
   List<Snapshot> _snapshots = [];
+  final _pw = TextEditingController();
+  final _pw2 = TextEditingController();
+
+  @override
+  void dispose() {
+    _pw.dispose();
+    _pw2.dispose();
+    super.dispose();
+  }
   bool _busy = false;
 
   @override
@@ -71,11 +81,9 @@ class _BackupScreenState extends State<BackupScreen> {
   /// Contenu chiffré de la sauvegarde, selon le réglage « mot de passe de sauvegarde ».
   Future<String?> _sealedBackup() async {
     if (appPrefs.settings['backupPassword'] == 'separate') {
-      final pw = await askPassword(context,
-          title: 'Mot de passe de la sauvegarde',
-          message: 'Il sera demandé pour restaurer ce fichier. Notez-le en lieu sûr.',
-          confirm: true);
-      if (pw == null) return null;
+      final pw = _pw.text;
+      if (pw.length < 8) throw const FormatException('Mot de passe de la sauvegarde : 8 caractères minimum');
+      if (pw != _pw2.text) throw const FormatException('Les deux mots de passe sont différents');
       return BackupService.exportWithPassword(widget.data, pw);
     }
     return BackupService.exportSealed(widget.data, widget.vaultKey);
@@ -199,25 +207,10 @@ class _BackupScreenState extends State<BackupScreen> {
     await Navigator.push(context, MaterialPageRoute(builder: (_) => QrExportScreen(accounts: widget.data.accounts)));
   }
 
-  Widget _card(String title, String text, List<Widget> actions) => Container(
-        margin: const EdgeInsets.only(top: 12),
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: AppColors.surface2,
-          border: Border.all(color: AppColors.line),
-          borderRadius: BorderRadius.circular(18),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-            const SizedBox(height: 4),
-            Text(text, style: TextStyle(color: AppColors.muted, fontSize: 13)),
-            const SizedBox(height: 12),
-            for (final a in actions) Padding(padding: const EdgeInsets.only(bottom: 8), child: a),
-          ],
-        ),
-      );
+  String _autoLabel() {
+    final m = appPrefs.settings['autoBackup'];
+    return m == 'change' ? 'à chaque modification' : m == 'daily' ? 'quotidienne' : 'désactivée';
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -226,36 +219,44 @@ class _BackupScreenState extends State<BackupScreen> {
     final plain = appPrefs.settings['allowPlainExport'] == 'oui';
     final separate = appPrefs.settings['backupPassword'] == 'separate';
     final body = AbsorbPointer(
-        absorbing: _busy,
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
-          children: [
-            _card(
-              'État',
-              '$n compte${n > 1 ? 's' : ''} dans le coffre\n'
-                  'Dernière sauvegarde externe : ${last == null ? 'jamais' : _date(last)}\n'
-                  '${_snapshots.length} copie${_snapshots.length > 1 ? 's' : ''} automatique${_snapshots.length > 1 ? 's' : ''} dans le téléphone',
-              const [],
-            ),
-            _card(
-              'Sauvegarder',
-              'Fichier .mfabak chiffré, à garder hors du téléphone (Drive, PC, clé USB). '
-                  '${separate ? 'Protégé par un mot de passe que vous choisirez.' : 'Protégé par votre mot de passe maître.'}',
-              [
-                GradientButton(label: 'Enregistrer un fichier', icon: Icons.save_alt, busy: _busy, onPressed: _saveToFile),
-                OutlinedButton.icon(onPressed: _share, icon: const Icon(Icons.share), label: const Text('Partager (Drive, e-mail…)')),
+      absorbing: _busy,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
+        children: [
+          ProtoCard(
+            title: 'État',
+            children: [
+              Text(
+                '$n compte${n > 1 ? 's' : ''} dans le coffre · dernière sauvegarde : ${last == null ? 'jamais' : _date(last)}',
+                style: TextStyle(color: AppColors.muted, fontSize: 14),
+              ),
+              Text(
+                'Sauvegarde automatique : ${_autoLabel()} · ${appPrefs.settings['keepVersions']} versions gardées',
+                style: TextStyle(color: AppColors.muted, fontSize: 14),
+              ),
+            ],
+          ),
+          ProtoCard(
+            title: 'Créer une sauvegarde chiffrée',
+            text: separate
+                ? 'Fichier .mfabak protégé par le mot de passe ci-dessous. Gardez-le hors du téléphone.'
+                : 'Fichier .mfabak protégé par votre mot de passe maître. Gardez-le hors du téléphone.',
+            children: [
+              if (separate) ...[
+                ProtoField(label: 'Mot de passe de la sauvegarde', child: TextField(controller: _pw, obscureText: true)),
+                ProtoField(label: 'Confirmer', child: TextField(controller: _pw2, obscureText: true)),
               ],
-            ),
-            _card(
-              'Importer une sauvegarde',
-              'Ajoute les comptes d\'un fichier .mfabak à ceux du coffre, sans doublons.',
-              [OutlinedButton.icon(onPressed: _importMerge, icon: const Icon(Icons.file_open_outlined), label: const Text('Choisir un fichier'))],
-            ),
-            _card(
-              'Copies automatiques',
-              'Gardées dans le téléphone pour annuler une erreur. Elles disparaissent si l\'application est désinstallée.',
-              [
-                if (_snapshots.isEmpty) Text('Aucune copie pour le moment.', style: TextStyle(color: AppColors.muted)),
+              GradientButton(label: 'Chiffrer et enregistrer', icon: Icons.save_alt, busy: _busy, onPressed: _saveToFile),
+              GhostButton(label: 'Partager (Drive, e-mail…)', icon: Icons.share, onPressed: _share),
+            ],
+          ),
+          ProtoCard(
+            title: 'Restaurer',
+            text: 'Ajoute les comptes d\'une sauvegarde .mfabak au coffre, sans doublons.',
+            children: [
+              GradientButton(label: 'Choisir une sauvegarde', icon: Icons.file_open_outlined, onPressed: _importMerge),
+              if (_snapshots.isNotEmpty) ...[
+                Text('Ou revenir à une copie automatique :', style: TextStyle(color: AppColors.muted, fontSize: 14)),
                 for (final s in _snapshots.take(10))
                   Row(
                     children: [
@@ -264,23 +265,24 @@ class _BackupScreenState extends State<BackupScreen> {
                     ],
                   ),
               ],
-            ),
-            _card(
-              'Exporter vers une autre application',
-              plain
-                  ? 'Exports non chiffrés : à supprimer juste après usage.'
-                  : 'Désactivé. Activez « Autoriser l\'export en clair » dans Paramètres → Export.',
-              plain
-                  ? [
-                      OutlinedButton.icon(onPressed: _exportAegis, icon: const Icon(Icons.description_outlined), label: const Text('Fichier pour Aegis')),
-                      OutlinedButton.icon(onPressed: _exportLinks, icon: const Icon(Icons.link), label: const Text('Liens otpauth://')),
-                      OutlinedButton.icon(onPressed: _exportQr, icon: const Icon(Icons.qr_code_2), label: const Text('QR codes, un par compte')),
-                    ]
-                  : const [],
-            ),
-          ],
-        ),
-      );
+            ],
+          ),
+          ProtoCard(
+            title: 'Export en clair',
+            text: plain
+                ? 'Pour réimporter dans une autre application. À effacer juste après usage.'
+                : 'Désactivé dans Paramètres → Export.',
+            children: plain
+                ? [
+                    DangerButton(label: 'Copier les liens en clair', onPressed: _exportLinks),
+                    DangerButton(label: 'Fichier pour Aegis', onPressed: _exportAegis),
+                    DangerButton(label: 'QR codes, un par compte', onPressed: _exportQr),
+                  ]
+                : const [],
+          ),
+        ],
+      ),
+    );
     if (widget.embedded) return body;
     return Scaffold(appBar: AppBar(title: const Text('Sauvegarde')), body: body);
   }

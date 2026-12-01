@@ -312,7 +312,7 @@ class _LockScreenState extends State<LockScreen> {
         borderRadius: BorderRadius.circular(16),
       ),
       child: Row(children: [
-        seg('pwd', Icons.lock_outline, 'Mot de passe'),
+        seg('pwd', Icons.lock_outline, 'Passe'),
         const SizedBox(width: 4),
         seg('bio', Icons.fingerprint, 'Empreinte'),
       ]),
@@ -366,7 +366,8 @@ class _LockScreenState extends State<LockScreen> {
   Widget build(BuildContext context) {
     final subtitle = _info ??
         (_setup ? 'Choisissez votre mot de passe maître' : 'Déverrouillez pour afficher vos codes');
-    final bio = _bioReady && _method == 'bio';
+    final showTabs = !_setup && _bioAllowed;
+    final bio = showTabs && _method == 'bio';
     return Scaffold(
       body: DecoratedBox(
         decoration: BoxDecoration(
@@ -398,8 +399,23 @@ class _LockScreenState extends State<LockScreen> {
                           const SizedBox(height: 8),
                           _status(subtitle),
                           const SizedBox(height: 22),
-                          if (_bioReady) ...[_segmented(), const SizedBox(height: 14)],
-                          if (bio) ...[
+                          if (showTabs) ...[_segmented(), const SizedBox(height: 14)],
+                          if (bio && !_bioReady) ...[
+                            Icon(Icons.fingerprint, size: 40, color: AppColors.muted),
+                            const SizedBox(height: 8),
+                            Text(
+                              "L'empreinte n'est pas encore activée. Déverrouillez avec le mot de passe : "
+                              "l'application vous proposera de l'activer.",
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: AppColors.muted, fontSize: 14),
+                            ),
+                            const SizedBox(height: 12),
+                            _secondaryButton(
+                              icon: Icons.lock_outline,
+                              label: 'Utiliser le mot de passe',
+                              onPressed: () => setState(() => _method = 'pwd'),
+                            ),
+                          ] else if (bio) ...[
                             Center(
                               child: InkWell(
                                 onTap: _busy ? null : _bio,

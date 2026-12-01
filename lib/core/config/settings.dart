@@ -12,8 +12,8 @@ class SettingDef {
 const _yesNo = {'oui': 'Oui', 'non': 'Non'};
 
 const List<SettingDef> settingDefs = [
-  SettingDef('unlock', 'Sécurité', 'Déverrouillage', {'pwd_bio': 'Mot de passe + empreinte', 'pwd': 'Mot de passe seul'}, 'pwd_bio'),
-  SettingDef('autoLock', 'Sécurité', 'Verrouillage automatique', {'0': 'Immédiat', '30': '30 secondes', '60': '1 minute', '300': '5 minutes', 'never': 'Jamais'}, '60'),
+  SettingDef('autoLock', 'Sécurité', 'Verrouillage automatique', {'30': '30 secondes', '60': '1 minute', '300': '5 minutes', '0': 'En quittant', 'never': 'Jamais'}, '60'),
+  SettingDef('unlock', 'Sécurité', 'Déverrouillage', {'pwd_bio': 'Mot de passe + empreinte', 'pwd': 'Mot de passe'}, 'pwd_bio'),
   SettingDef('wipeAfter', 'Sécurité', 'Effacement après échecs', {'off': 'Désactivé', '5': '5 tentatives', '10': '10 tentatives'}, 'off'),
   SettingDef('blockScreenshots', 'Sécurité', "Bloquer les captures d'écran", _yesNo, 'oui'),
   SettingDef('mask', 'Affichage', 'Codes masqués', {'tap': 'Au toucher', 'never': 'Toujours visibles'}, 'tap'),
@@ -23,10 +23,13 @@ const List<SettingDef> settingDefs = [
   SettingDef('accent', 'Apparence', "Couleur d'accent", {'violet': 'Violet', 'bleu': 'Bleu', 'vert': 'Vert', 'orange': 'Orange', 'rose': 'Rose', 'custom': 'Couleur libre'}, 'violet'),
   SettingDef('background', 'Apparence', 'Fond', {'nuit': 'Nuit violette', 'ardoise': 'Ardoise', 'oled': 'Noir OLED'}, 'nuit'),
   SettingDef('codeSize', 'Apparence', 'Taille des codes', {'normal': 'Normale', 'big': 'Grande'}, 'normal'),
-  SettingDef('autoBackup', 'Sauvegarde', 'Copies automatiques dans le téléphone', {'change': 'À chaque modification', 'daily': 'Une par jour', 'off': 'Désactivées'}, 'change'),
-  SettingDef('keepVersions', 'Sauvegarde', 'Copies gardées', {'5': '5', '10': '10', '30': '30'}, '10'),
+  SettingDef('newDigits', 'Nouveaux comptes', 'Chiffres', {'6': '6', '8': '8'}, '6'),
+  SettingDef('newPeriod', 'Nouveaux comptes', 'Période', {'30': '30 s', '60': '60 s'}, '30'),
+  SettingDef('newAlgo', 'Nouveaux comptes', 'Algorithme', {'sha1': 'SHA1', 'sha256': 'SHA256', 'sha512': 'SHA512'}, 'sha1'),
+  SettingDef('autoBackup', 'Sauvegarde', 'Sauvegarde automatique', {'change': 'À chaque modification', 'daily': 'Quotidienne', 'off': 'Désactivée'}, 'change'),
+  SettingDef('keepVersions', 'Sauvegarde', 'Versions gardées', {'5': '5', '10': '10', '30': '30'}, '10'),
   SettingDef('backupPassword', 'Sauvegarde', 'Mot de passe de sauvegarde', {'same': 'Identique au coffre', 'separate': 'Distinct'}, 'same'),
-  SettingDef('restoreReminder', 'Sauvegarde', 'Rappel de sauvegarde externe', {'never': 'Jamais', 'month': 'Mensuel', 'quarter': 'Trimestriel'}, 'quarter'),
+  SettingDef('restoreReminder', 'Sauvegarde', 'Rappel de sauvegarde', {'quarter': 'Trimestriel', 'month': 'Mensuel', 'never': 'Jamais'}, 'quarter'),
   SettingDef('allowPlainExport', 'Export', "Autoriser l'export en clair", _yesNo, 'non'),
 ];
 
