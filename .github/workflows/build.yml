@@ -24,14 +24,8 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Générer la partie Android
-        run: |
-          if [ ! -d android ]; then
-            flutter create --platforms=android --org com.coffremfa --project-name mfa_vault .
-            rm -f test/widget_test.dart
-            sed -i -E 's/minSdk *= *flutter\.minSdkVersion/minSdk = 24/' android/app/build.gradle.kts 2>/dev/null || true
-            sed -i -E 's/minSdkVersion +flutter\.minSdkVersion/minSdkVersion 24/' android/app/build.gradle 2>/dev/null || true
-          fi
+      - name: Préparer la partie Android
+        run: bash tool/prepare_android.sh
 
       - name: Clé de signature stable (facultatif)
         env:
