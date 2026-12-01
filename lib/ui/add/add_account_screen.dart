@@ -14,9 +14,12 @@ import 'scan_screen.dart';
 /// Ajout de comptes : caméra, image, lien collé ou saisie manuelle.
 /// Renvoie la liste des nouveaux comptes (sans doublons).
 class AddAccountScreen extends StatefulWidget {
-  const AddAccountScreen({super.key, required this.existing, required this.groups});
+  const AddAccountScreen({super.key, required this.existing, required this.groups, this.onAdded});
   final List<Account> existing;
   final List<String> groups;
+
+  /// Mode onglet : appelé avec les nouveaux comptes au lieu de fermer l'écran.
+  final ValueChanged<List<Account>>? onAdded;
 
   @override
   State<AddAccountScreen> createState() => _AddAccountScreenState();
@@ -49,7 +52,19 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
       setState(() => _msg = 'Ces comptes sont déjà dans le coffre');
       return;
     }
-    Navigator.pop(context, fresh);
+    final onAdded = widget.onAdded;
+    if (onAdded != null) {
+      setState(() {
+        _msg = null;
+        _link.clear();
+        _issuer.clear();
+        _label.clear();
+        _secret.clear();
+      });
+      onAdded(fresh);
+    } else {
+      Navigator.pop(context, fresh);
+    }
   }
 
   void _fromTexts(List<String> texts) {
@@ -125,10 +140,8 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Ajouter un compte')),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+    final body = ListView(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
         children: [
           _Box(
             child: Row(
@@ -222,8 +235,9 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
             ),
           ),
         ],
-      ),
-    );
+      );
+    if (widget.onAdded != null) return body;
+    return Scaffold(appBar: AppBar(title: const Text('Ajouter un compte')), body: body);
   }
 }
 

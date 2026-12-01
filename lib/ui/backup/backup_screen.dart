@@ -20,7 +20,15 @@ import 'qr_export_screen.dart';
 
 /// Sauvegarde, restauration et exports.
 class BackupScreen extends StatefulWidget {
-  const BackupScreen({super.key, required this.store, required this.vaultKey, required this.data, required this.onChanged});
+  const BackupScreen({
+    super.key,
+    required this.store,
+    required this.vaultKey,
+    required this.data,
+    required this.onChanged,
+    this.embedded = false,
+  });
+  final bool embedded;
   final VaultStore store;
   final VaultKey vaultKey;
   final VaultData data;
@@ -217,12 +225,10 @@ class _BackupScreenState extends State<BackupScreen> {
     final n = widget.data.accounts.length;
     final plain = appPrefs.settings['allowPlainExport'] == 'oui';
     final separate = appPrefs.settings['backupPassword'] == 'separate';
-    return Scaffold(
-      appBar: AppBar(title: const Text('Sauvegarde')),
-      body: AbsorbPointer(
+    final body = AbsorbPointer(
         absorbing: _busy,
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
           children: [
             _card(
               'État',
@@ -274,7 +280,8 @@ class _BackupScreenState extends State<BackupScreen> {
             ),
           ],
         ),
-      ),
-    );
+      );
+    if (widget.embedded) return body;
+    return Scaffold(appBar: AppBar(title: const Text('Sauvegarde')), body: body);
   }
 }

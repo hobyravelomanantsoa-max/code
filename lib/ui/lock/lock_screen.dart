@@ -33,6 +33,7 @@ class _LockScreenState extends State<LockScreen> {
   bool _busy = false;
   String? _error;
   String? _info;
+  String _method = 'pwd';
 
   bool get _setup => !widget.store.exists;
   bool get _bioAllowed => appPrefs.settings['unlock'] == 'pwd_bio';
@@ -44,6 +45,7 @@ class _LockScreenState extends State<LockScreen> {
     super.initState();
     _info = widget.message;
     if (_bioReady) {
+      _method = 'bio';
       WidgetsBinding.instance.addPostFrameCallback((_) => _bio());
     }
   }
@@ -225,6 +227,7 @@ class _LockScreenState extends State<LockScreen> {
   InputDecoration _field(String hint) => InputDecoration(
         hintText: hint,
         prefixIcon: const Icon(Icons.lock_outline),
+        contentPadding: const EdgeInsets.symmetric(vertical: 18),
         suffixIcon: IconButton(
           tooltip: _hidden ? 'Afficher' : 'Masquer',
           icon: Icon(_hidden ? Icons.visibility_outlined : Icons.visibility_off_outlined),
@@ -232,10 +235,138 @@ class _LockScreenState extends State<LockScreen> {
         ),
       );
 
+  Widget _badge() => SizedBox(
+        width: 104,
+        height: 104,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Positioned.fill(
+              child: Container(
+                margin: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(28),
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [Color.lerp(const Color(0xFF15122A), AppColors.a1, 0.45)!, const Color(0xFF15122A)],
+                  ),
+                  border: Border.all(color: AppColors.a2.withValues(alpha: 0.7)),
+                  boxShadow: [
+                    BoxShadow(color: AppColors.a1.withValues(alpha: 0.12), spreadRadius: 6),
+                    BoxShadow(color: AppColors.a1.withValues(alpha: 0.6), blurRadius: 40, spreadRadius: -6),
+                  ],
+                ),
+                child: const Icon(Icons.shield_outlined, size: 46, color: Colors.white),
+              ),
+            ),
+            Positioned(
+              top: -2,
+              right: -2,
+              child: Container(
+                width: 18,
+                height: 18,
+                decoration: BoxDecoration(
+                  color: AppColors.a2,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: AppColors.bg, width: 3),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+
+  Widget _segmented() {
+    Widget seg(String id, IconData icon, String label) {
+      final on = _method == id;
+      return Expanded(
+        child: GestureDetector(
+          onTap: () => setState(() => _method = id),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 150),
+            height: 42,
+            decoration: BoxDecoration(
+              color: on ? AppColors.line : Colors.transparent,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(icon, size: 17, color: on ? AppColors.ink : AppColors.muted),
+                const SizedBox(width: 6),
+                Text(label,
+                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: on ? AppColors.ink : AppColors.muted)),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: AppColors.surface2,
+        border: Border.all(color: AppColors.line),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Row(children: [
+        seg('pwd', Icons.lock_outline, 'Mot de passe'),
+        const SizedBox(width: 4),
+        seg('bio', Icons.fingerprint, 'Empreinte'),
+      ]),
+    );
+  }
+
+  Widget _secondaryButton({required IconData icon, required String label, VoidCallback? onPressed}) => SizedBox(
+        width: double.infinity,
+        height: 56,
+        child: OutlinedButton(
+          onPressed: onPressed,
+          style: OutlinedButton.styleFrom(
+            foregroundColor: AppColors.ink,
+            backgroundColor: AppColors.surface2,
+            side: BorderSide(color: AppColors.line),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(color: AppColors.a1.withValues(alpha: 0.22), borderRadius: BorderRadius.circular(10)),
+                child: Icon(icon, size: 20, color: AppColors.accent),
+              ),
+              const SizedBox(width: 12),
+              Text(label, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+            ],
+          ),
+        ),
+      );
+
+  Widget _status(String text) => Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Container(width: 7, height: 7, decoration: BoxDecoration(color: AppColors.muted, shape: BoxShape.circle)),
+          const SizedBox(width: 8),
+          Flexible(child: Text(text, textAlign: TextAlign.center, style: TextStyle(color: AppColors.muted))),
+        ],
+      );
+
+  Widget _link(String label, IconData? icon, VoidCallback? onTap) => TextButton.icon(
+        onPressed: onTap,
+        icon: icon == null ? const SizedBox.shrink() : Icon(icon, size: 16),
+        label: Text(label, style: const TextStyle(decoration: TextDecoration.underline, fontSize: 13)),
+        style: TextButton.styleFrom(foregroundColor: AppColors.muted),
+      );
+
   @override
   Widget build(BuildContext context) {
     final subtitle = _info ??
         (_setup ? 'Choisissez votre mot de passe maître' : 'Déverrouillez pour afficher vos codes');
+    final bio = _bioReady && _method == 'bio';
     return Scaffold(
       body: DecoratedBox(
         decoration: BoxDecoration(
@@ -246,108 +377,120 @@ class _LockScreenState extends State<LockScreen> {
           ),
         ),
         child: SafeArea(
-          child: Center(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(22, 40, 22, 16),
+          child: LayoutBuilder(
+            builder: (context, box) => SingleChildScrollView(
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 360),
-                child: Column(
-                  children: [
-                    Container(
-                      width: 96,
-                      height: 96,
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(28),
-                        gradient: LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: [Color.lerp(const Color(0xFF15122A), AppColors.a1, 0.45)!, const Color(0xFF15122A)],
-                        ),
-                        border: Border.all(color: AppColors.a2.withValues(alpha: 0.7)),
-                        boxShadow: [BoxShadow(color: AppColors.a1.withValues(alpha: 0.6), blurRadius: 40, spreadRadius: -6)],
-                      ),
-                      child: const Icon(Icons.shield_outlined, size: 44, color: Colors.white),
-                    ),
-                    const SizedBox(height: 20),
-                    Text(_setup ? 'Créer votre coffre' : 'Coffre verrouillé',
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w800)),
-                    const SizedBox(height: 8),
-                    Text(subtitle, textAlign: TextAlign.center, style: TextStyle(color: AppColors.muted)),
-                    const SizedBox(height: 24),
-                    TextField(
-                      controller: _pw,
-                      obscureText: _hidden,
-                      autofocus: !_bioReady,
-                      enableSuggestions: false,
-                      autocorrect: false,
-                      decoration: _field('Mot de passe maître'),
-                      onSubmitted: (_) => _setup ? null : _submit(),
-                    ),
-                    if (_setup) ...[
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: _pw2,
-                        obscureText: _hidden,
-                        enableSuggestions: false,
-                        autocorrect: false,
-                        decoration: _field('Confirmer le mot de passe'),
-                        onSubmitted: (_) => _submit(),
-                      ),
-                    ],
-                    const SizedBox(height: 16),
-                    GradientButton(
-                      label: _setup ? 'Créer le coffre' : 'Déverrouiller',
-                      icon: Icons.arrow_forward,
-                      busy: _busy,
-                      onPressed: _submit,
-                    ),
-                    if (_bioReady) ...[
-                      const SizedBox(height: 12),
-                      SizedBox(
-                        width: double.infinity,
-                        height: 52,
-                        child: OutlinedButton.icon(
-                          onPressed: _busy ? null : _bio,
-                          icon: Icon(Icons.fingerprint, color: AppColors.accent),
-                          label: const Text("Utiliser l'empreinte"),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: AppColors.ink,
-                            backgroundColor: AppColors.surface2,
-                            side: BorderSide(color: AppColors.line),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                constraints: BoxConstraints(minHeight: box.maxHeight),
+                child: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(22, 64, 22, 12),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 360),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Center(child: _badge()),
+                          const SizedBox(height: 18),
+                          Text(_setup ? 'Créer votre coffre' : 'Coffre verrouillé',
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w800)),
+                          const SizedBox(height: 8),
+                          _status(subtitle),
+                          const SizedBox(height: 22),
+                          if (_bioReady) ...[_segmented(), const SizedBox(height: 14)],
+                          if (bio) ...[
+                            Center(
+                              child: InkWell(
+                                onTap: _busy ? null : _bio,
+                                customBorder: const CircleBorder(),
+                                child: Container(
+                                  width: 76,
+                                  height: 76,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    border: Border.all(color: AppColors.a2.withValues(alpha: 0.7)),
+                                    gradient: RadialGradient(colors: [AppColors.a1.withValues(alpha: 0.25), Colors.transparent]),
+                                  ),
+                                  child: Icon(Icons.fingerprint, size: 36, color: AppColors.accent),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            Text("Touchez pour utiliser l'empreinte",
+                                textAlign: TextAlign.center, style: TextStyle(color: AppColors.muted, fontSize: 13)),
+                          ] else ...[
+                            TextField(
+                              controller: _pw,
+                              obscureText: _hidden,
+                              autofocus: !_bioReady,
+                              enableSuggestions: false,
+                              autocorrect: false,
+                              decoration: _field('Mot de passe maître'),
+                              onSubmitted: (_) => _setup ? null : _submit(),
+                            ),
+                            if (_setup) ...[
+                              const SizedBox(height: 12),
+                              TextField(
+                                controller: _pw2,
+                                obscureText: _hidden,
+                                enableSuggestions: false,
+                                autocorrect: false,
+                                decoration: _field('Confirmer le mot de passe'),
+                                onSubmitted: (_) => _submit(),
+                              ),
+                            ],
+                            const SizedBox(height: 16),
+                            GradientButton(
+                              label: _setup ? 'Créer le coffre' : 'Déverrouiller',
+                              icon: Icons.arrow_forward,
+                              busy: _busy,
+                              onPressed: _submit,
+                            ),
+                            if (_bioReady) ...[
+                              const SizedBox(height: 12),
+                              _secondaryButton(
+                                icon: Icons.fingerprint,
+                                label: "Utiliser l'empreinte",
+                                onPressed: _busy ? null : _bio,
+                              ),
+                            ],
+                          ],
+                          SizedBox(
+                            height: 40,
+                            child: Center(
+                              child: Text(_error ?? '', textAlign: TextAlign.center, style: TextStyle(color: AppColors.warn)),
+                            ),
                           ),
-                        ),
-                      ),
-                    ],
-                    SizedBox(
-                      height: 44,
-                      child: Center(
-                        child: Text(_error ?? '', textAlign: TextAlign.center, style: TextStyle(color: AppColors.warn)),
+                          if (_setup) ...[
+                            Text(
+                              'Le mot de passe ne peut pas être récupéré. Notez-le en lieu sûr.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: AppColors.muted, fontSize: 13),
+                            ),
+                            const SizedBox(height: 8),
+                            _secondaryButton(
+                              icon: Icons.restore,
+                              label: 'Restaurer une sauvegarde',
+                              onPressed: _busy ? null : _restore,
+                            ),
+                          ] else ...[
+                            Divider(color: AppColors.line, height: 24),
+                            Wrap(
+                              alignment: WrapAlignment.center,
+                              spacing: 12,
+                              children: [
+                                _link('Mot de passe oublié', Icons.help_outline, _busy ? null : _forgot),
+                              ],
+                            ),
+                          ],
+                          const SizedBox(height: 12),
+                          Text('Version $appVersion',
+                              textAlign: TextAlign.center, style: TextStyle(color: AppColors.muted, fontSize: 12)),
+                        ],
                       ),
                     ),
-                    if (_setup) ...[
-                      Text(
-                        'Le mot de passe ne peut pas être récupéré. Notez-le en lieu sûr.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(color: AppColors.muted, fontSize: 13),
-                      ),
-                      const SizedBox(height: 8),
-                      TextButton.icon(
-                        onPressed: _busy ? null : _restore,
-                        icon: const Icon(Icons.restore),
-                        label: const Text('Restaurer une sauvegarde'),
-                      ),
-                    ] else
-                      TextButton.icon(
-                        onPressed: _busy ? null : _forgot,
-                        icon: const Icon(Icons.help_outline, size: 18),
-                        label: const Text('Mot de passe oublié'),
-                        style: TextButton.styleFrom(foregroundColor: AppColors.muted),
-                      ),
-                    const SizedBox(height: 16),
-                    Text('Version $appVersion', style: TextStyle(color: AppColors.muted, fontSize: 12)),
-                  ],
+                  ),
                 ),
               ),
             ),

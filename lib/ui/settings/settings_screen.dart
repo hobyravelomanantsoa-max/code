@@ -13,7 +13,19 @@ import '../theme/app_theme.dart';
 
 /// Écran Paramètres, construit à partir de la liste déclarative settingDefs.
 class SettingsScreen extends StatefulWidget {
-  const SettingsScreen({super.key, required this.store, required this.vaultKey, required this.data, required this.onChanged});
+  const SettingsScreen({
+    super.key,
+    required this.store,
+    required this.vaultKey,
+    required this.data,
+    required this.onChanged,
+    this.embedded = false,
+    this.onOpenBackup,
+  });
+  final bool embedded;
+
+  /// Mode onglet : ouvre l'onglet Sauvegarde au lieu d'un nouvel écran.
+  final VoidCallback? onOpenBackup;
   final VaultStore store;
   final VaultKey vaultKey;
   final VaultData data;
@@ -258,9 +270,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     for (final d in settingDefs) {
       if (!_hidden.contains(d.category) && !categories.contains(d.category)) categories.add(d.category);
     }
-    return Scaffold(
-      appBar: AppBar(title: const Text('Paramètres')),
-      body: ListView(
+    final body = ListView(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
         children: [
           _title('Apparence'),
@@ -273,7 +283,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 Padding(
                   padding: const EdgeInsets.only(top: 6),
                   child: OutlinedButton.icon(
-                    onPressed: () => Navigator.push(
+                    onPressed: widget.onOpenBackup ?? () => Navigator.push(
                       context,
                       MaterialPageRoute(
                         builder: (_) => BackupScreen(
@@ -303,8 +313,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ]),
         ],
-      ),
-    );
+      );
+    if (widget.embedded) return body;
+    return Scaffold(appBar: AppBar(title: const Text('Paramètres')), body: body);
   }
 }
 
