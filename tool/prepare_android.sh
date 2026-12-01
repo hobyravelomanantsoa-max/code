@@ -55,3 +55,26 @@ class MainActivity : FlutterFragmentActivity() {
 }
 KT
 echo "Partie Android prête ($PKG)."
+
+# Version des API Android imposée à toutes les bibliothèques (certaines
+# compilent encore avec une version trop ancienne, ex. file_picker).
+if [ -f android/build.gradle.kts ] && ! grep -q forceSdk android/build.gradle.kts; then
+cat >> android/build.gradle.kts <<'GR'
+
+subprojects {
+    val forceSdk: Project.() -> Unit = {
+        extensions.findByName("android")?.withGroovyBuilder { "compileSdkVersion"(36) }
+    }
+    if (state.executed) forceSdk() else afterEvaluate { forceSdk() }
+}
+GR
+fi
+if [ -f android/build.gradle ] && ! grep -q forceSdk android/build.gradle; then
+cat >> android/build.gradle <<'GR'
+
+subprojects { p ->
+    def forceSdk = { if (p.extensions.findByName("android") != null) { p.android.compileSdkVersion 36 } }
+    if (p.state.executed) { forceSdk() } else { p.afterEvaluate { forceSdk() } }
+}
+GR
+fi
