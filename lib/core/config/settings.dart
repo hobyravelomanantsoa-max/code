@@ -12,14 +12,12 @@ class SettingDef {
 const _yesNo = {'oui': 'Oui', 'non': 'Non'};
 
 const List<SettingDef> settingDefs = [
-  SettingDef('unlock', 'Sécurité', 'Méthodes de déverrouillage', {'all': 'Toutes', 'pwd_bio': 'Mot de passe + empreinte', 'pwd': 'Mot de passe'}, 'pwd_bio'),
+  SettingDef('unlock', 'Sécurité', 'Déverrouillage', {'pwd_bio': 'Mot de passe + empreinte', 'pwd': 'Mot de passe seul'}, 'pwd_bio'),
   SettingDef('autoLock', 'Sécurité', 'Verrouillage automatique', {'0': 'Immédiat', '30': '30 secondes', '60': '1 minute', '300': '5 minutes', 'never': 'Jamais'}, '60'),
-  SettingDef('kdfCost', 'Sécurité', 'Coût Argon2id', {'standard': 'Standard', 'strong': 'Renforcé'}, 'standard'),
   SettingDef('wipeAfter', 'Sécurité', 'Effacement après échecs', {'off': 'Désactivé', '5': '5 tentatives', '10': '10 tentatives'}, 'off'),
   SettingDef('blockScreenshots', 'Sécurité', "Bloquer les captures d'écran", _yesNo, 'oui'),
   SettingDef('mask', 'Affichage', 'Codes masqués', {'tap': 'Au toucher', 'never': 'Toujours visibles'}, 'tap'),
   SettingDef('showNext', 'Affichage', 'Afficher le code suivant', _yesNo, 'non'),
-  SettingDef('language', 'Affichage', 'Langue', {'fr': 'Français', 'en': 'English'}, 'fr'),
   SettingDef('sort', 'Affichage', 'Tri des comptes', {'manual': 'Manuel', 'alpha': 'Alphabétique', 'used': 'Plus utilisés'}, 'manual'),
   SettingDef('theme', 'Apparence', 'Thème', {'dark': 'Sombre', 'light': 'Clair', 'system': 'Système'}, 'dark'),
   SettingDef('accent', 'Apparence', "Couleur d'accent", {'violet': 'Violet', 'bleu': 'Bleu', 'vert': 'Vert', 'orange': 'Orange', 'rose': 'Rose', 'custom': 'Couleur libre'}, 'violet'),

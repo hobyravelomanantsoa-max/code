@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../core/auth/biometric.dart';
+import '../../core/config/prefs.dart';
 import '../../core/crypto/vault_crypto.dart';
 import '../../vault/demo_accounts.dart';
 import '../../vault/vault_store.dart';
@@ -8,7 +10,7 @@ import '../theme/app_theme.dart';
 import '../widgets/gradient_button.dart';
 
 /// Premier lancement : création du mot de passe maître.
-/// Lancements suivants : déverrouillage du coffre.
+/// Lancements suivants : déverrouillage par mot de passe ou empreinte.
 class LockScreen extends StatefulWidget {
   const LockScreen({super.key, required this.store, this.message});
   final VaultStore store;
@@ -24,9 +26,21 @@ class _LockScreenState extends State<LockScreen> {
   bool _hidden = true;
   bool _busy = false;
   String? _error;
-  int _fails = 0;
+  String? _info;
 
   bool get _setup => !widget.store.exists;
+  bool get _bioAllowed => appPrefs.settings['unlock'] == 'pwd_bio';
+  bool get _bioReady => !_setup && _bioAllowed && appPrefs.prefs.bioEnabled;
+  int? get _wipeLimit => int.tryParse(appPrefs.settings['wipeAfter']);
+
+  @override
+  void initState() {
+    super.initState();
+    _info = widget.message;
+    if (_bioReady) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _bio());
+    }
+  }
 
   @override
   void dispose() {
@@ -47,22 +61,88 @@ class _LockScreenState extends State<LockScreen> {
     setState(() => _busy = true);
     try {
       final store = widget.store;
+      final VaultKey key;
+      final VaultData data;
       if (_setup) {
-        final data = VaultData(
-          accounts: demoAccounts(),
-          groups: const ['Cloud', 'Banque', 'Dev', 'Messagerie'],
-        );
-        final key = await store.create(pw, data);
-        _open(key, data);
+        data = VaultData(accounts: demoAccounts(), groups: const ['Cloud', 'Banque', 'Dev', 'Messagerie']);
+        key = await store.create(pw, data);
       } else {
-        final (key, data) = await store.unlock(pw);
-        _open(key, data);
+        final r = await store.unlock(pw);
+        key = r.$1;
+        data = r.$2;
       }
+      await appPrefs.update((p) => p.failedAttempts = 0);
+      await _offerBiometric(key);
+      _open(key, data);
     } on WrongPasswordException {
-      _fails++;
-      setState(() => _error = 'Mot de passe incorrect ($_fails échec${_fails > 1 ? 's' : ''})');
+      await _failed();
     } on FormatException catch (e) {
       setState(() => _error = e.message);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _failed() async {
+    await appPrefs.update((p) => p.failedAttempts++);
+    final n = appPrefs.prefs.failedAttempts;
+    final limit = _wipeLimit;
+    if (limit != null && n >= limit) {
+      await widget.store.erase();
+      await BiometricService.clear();
+      await appPrefs.update((p) {
+        p.failedAttempts = 0;
+        p.bioEnabled = false;
+      });
+      setState(() {
+        _error = null;
+        _info = 'Trop d\'échecs : le coffre a été effacé';
+      });
+      return;
+    }
+    setState(() => _error = limit == null
+        ? 'Mot de passe incorrect ($n échec${n > 1 ? 's' : ''})'
+        : 'Mot de passe incorrect : $n échec${n > 1 ? 's' : ''} sur $limit avant effacement');
+  }
+
+  /// Après un déverrouillage par mot de passe, propose d'activer l'empreinte.
+  Future<void> _offerBiometric(VaultKey key) async {
+    if (!_bioAllowed || appPrefs.prefs.bioEnabled || !mounted) return;
+    if (!await BiometricService.isAvailable() || !mounted) return;
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text("Activer l'empreinte ?"),
+        content: const Text('Vous pourrez ouvrir le coffre avec votre empreinte. '
+            'Le mot de passe maître reste toujours utilisable.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Plus tard')),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Activer')),
+        ],
+      ),
+    );
+    if (yes != true) return;
+    if (!await BiometricService.authenticate("Confirmer l'empreinte")) return;
+    await BiometricService.storeKey(key);
+    await appPrefs.update((p) => p.bioEnabled = true);
+  }
+
+  Future<void> _bio() async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final key = await BiometricService.unlockKey();
+      if (key == null) return;
+      final data = await widget.store.unlockWithKey(key);
+      await appPrefs.update((p) => p.failedAttempts = 0);
+      _open(key, data);
+    } on WrongPasswordException {
+      await BiometricService.clear();
+      await appPrefs.update((p) => p.bioEnabled = false);
+      setState(() => _error = 'Empreinte à réactiver : utilisez le mot de passe');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -99,6 +179,11 @@ class _LockScreenState extends State<LockScreen> {
     );
     if (erase == true) {
       await widget.store.erase();
+      await BiometricService.clear();
+      await appPrefs.update((p) {
+        p.bioEnabled = false;
+        p.failedAttempts = 0;
+      });
       if (mounted) setState(() => _error = null);
     }
   }
@@ -115,15 +200,15 @@ class _LockScreenState extends State<LockScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final subtitle = widget.message ??
+    final subtitle = _info ??
         (_setup ? 'Choisissez votre mot de passe maître' : 'Déverrouillez pour afficher vos codes');
     return Scaffold(
       body: DecoratedBox(
-        decoration: const BoxDecoration(
+        decoration: BoxDecoration(
           gradient: RadialGradient(
-            center: Alignment(0, -1.1),
+            center: const Alignment(0, -1.1),
             radius: 1.1,
-            colors: [Color(0xFF2B1858), AppColors.bg],
+            colors: [AppColors.glow, AppColors.bg],
           ),
         ),
         child: SafeArea(
@@ -139,10 +224,10 @@ class _LockScreenState extends State<LockScreen> {
                       height: 96,
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(28),
-                        gradient: const LinearGradient(
+                        gradient: LinearGradient(
                           begin: Alignment.topLeft,
                           end: Alignment.bottomRight,
-                          colors: [Color(0xFF3B2A6E), Color(0xFF15122A)],
+                          colors: [Color.lerp(const Color(0xFF15122A), AppColors.a1, 0.45)!, const Color(0xFF15122A)],
                         ),
                         border: Border.all(color: AppColors.a2.withValues(alpha: 0.7)),
                         boxShadow: [BoxShadow(color: AppColors.a1.withValues(alpha: 0.6), blurRadius: 40, spreadRadius: -6)],
@@ -154,12 +239,12 @@ class _LockScreenState extends State<LockScreen> {
                         textAlign: TextAlign.center,
                         style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w800)),
                     const SizedBox(height: 8),
-                    Text(subtitle, textAlign: TextAlign.center, style: const TextStyle(color: AppColors.muted)),
+                    Text(subtitle, textAlign: TextAlign.center, style: TextStyle(color: AppColors.muted)),
                     const SizedBox(height: 24),
                     TextField(
                       controller: _pw,
                       obscureText: _hidden,
-                      autofocus: true,
+                      autofocus: !_bioReady,
                       enableSuggestions: false,
                       autocorrect: false,
                       decoration: _field('Mot de passe maître'),
@@ -183,14 +268,32 @@ class _LockScreenState extends State<LockScreen> {
                       busy: _busy,
                       onPressed: _submit,
                     ),
+                    if (_bioReady) ...[
+                      const SizedBox(height: 12),
+                      SizedBox(
+                        width: double.infinity,
+                        height: 52,
+                        child: OutlinedButton.icon(
+                          onPressed: _busy ? null : _bio,
+                          icon: Icon(Icons.fingerprint, color: AppColors.accent),
+                          label: const Text("Utiliser l'empreinte"),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: AppColors.ink,
+                            backgroundColor: AppColors.surface2,
+                            side: BorderSide(color: AppColors.line),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                          ),
+                        ),
+                      ),
+                    ],
                     SizedBox(
-                      height: 40,
+                      height: 44,
                       child: Center(
-                        child: Text(_error ?? '', style: const TextStyle(color: AppColors.warn)),
+                        child: Text(_error ?? '', textAlign: TextAlign.center, style: TextStyle(color: AppColors.warn)),
                       ),
                     ),
                     if (_setup)
-                      const Text(
+                      Text(
                         'Le mot de passe ne peut pas être récupéré. Notez-le en lieu sûr.',
                         textAlign: TextAlign.center,
                         style: TextStyle(color: AppColors.muted, fontSize: 13),

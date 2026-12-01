@@ -3,12 +3,14 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../core/config/prefs.dart';
 import '../../core/otp/otp.dart';
 import '../../vault/account.dart';
 import '../../core/crypto/vault_crypto.dart';
 import '../../vault/vault_store.dart';
 import '../add/add_account_screen.dart';
 import '../lock/lock_screen.dart';
+import '../settings/settings_screen.dart';
 import '../widgets/gradient_button.dart';
 import '../theme/app_theme.dart';
 
@@ -22,22 +24,79 @@ class AccountsScreen extends StatefulWidget {
   State<AccountsScreen> createState() => _AccountsScreenState();
 }
 
-class _AccountsScreenState extends State<AccountsScreen> {
+class _AccountsScreenState extends State<AccountsScreen> with WidgetsBindingObserver {
   List<Account> get _accounts => widget.data.accounts;
   late final Timer _timer;
   String _query = '';
   String _group = 'Tous';
+  final Map<String, DateTime> _revealedUntil = {};
+  DateTime _lastTouch = DateTime.now();
+  DateTime? _leftAt;
+  bool _locked = false;
+
+  /// Délai de verrouillage en secondes : 0 = dès qu'on quitte l'app, null = jamais.
+  int? get _lockDelay => int.tryParse(appPrefs.settings['autoLock']);
 
   @override
   void initState() {
     super.initState();
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
+    WidgetsBinding.instance.addObserver(this);
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _timer.cancel();
     super.dispose();
+  }
+
+  void _tick() {
+    final d = _lockDelay;
+    if (d != null && d > 0 && DateTime.now().difference(_lastTouch).inSeconds >= d) {
+      _lock(message: 'Verrouillé après inactivité');
+      return;
+    }
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
+      _leftAt ??= DateTime.now();
+    } else if (state == AppLifecycleState.resumed) {
+      final left = _leftAt;
+      _leftAt = null;
+      final d = _lockDelay;
+      if (left != null && d != null && DateTime.now().difference(left).inSeconds >= d) {
+        _lock(message: "Verrouillé après avoir quitté l'application");
+      } else {
+        _lastTouch = DateTime.now();
+      }
+    }
+  }
+
+  bool _isHidden(Account a) =>
+      appPrefs.settings['mask'] == 'tap' && !(_revealedUntil[a.id]?.isAfter(DateTime.now()) ?? false);
+
+  void _toggleReveal(Account a) {
+    if (appPrefs.settings['mask'] != 'tap') return;
+    setState(() {
+      if (_isHidden(a)) {
+        _revealedUntil[a.id] = DateTime.now().add(const Duration(seconds: 15));
+      } else {
+        _revealedUntil.remove(a.id);
+      }
+    });
+  }
+
+  Future<void> _openSettings() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => SettingsScreen(groups: widget.data.groups)),
+    );
+    _lastTouch = DateTime.now();
+    if (mounted) setState(() {});
   }
 
   List<String> get _groups => [
@@ -45,15 +104,28 @@ class _AccountsScreenState extends State<AccountsScreen> {
         ..._accounts.map((a) => a.group).where((g) => g.isNotEmpty).toSet(),
       ];
 
-  List<Account> get _visible => _accounts
-      .where((a) =>
-          (_group == 'Tous' || a.group == _group) &&
-          '${a.issuer} ${a.label}'.toLowerCase().contains(_query.toLowerCase()))
-      .toList();
+  List<Account> get _visible {
+    final list = _accounts
+        .where((a) =>
+            (_group == 'Tous' || a.group == _group) &&
+            '${a.issuer} ${a.label}'.toLowerCase().contains(_query.toLowerCase()))
+        .toList();
+    switch (appPrefs.settings['sort']) {
+      case 'alpha':
+        list.sort((x, y) => x.issuer.toLowerCase().compareTo(y.issuer.toLowerCase()));
+      case 'used':
+        list.sort((x, y) => y.used.compareTo(x.used));
+    }
+    return list;
+  }
 
-  void _lock() {
+  void _lock({String? message}) {
+    if (_locked || !mounted) return;
+    _locked = true;
+    // Ferme les écrans ouverts par-dessus (paramètres, ajout) avant de verrouiller.
+    Navigator.of(context).popUntil((r) => r.isFirst);
     Navigator.of(context).pushReplacement(
-      MaterialPageRoute(builder: (_) => LockScreen(store: widget.store)),
+      MaterialPageRoute(builder: (_) => LockScreen(store: widget.store, message: message)),
     );
   }
 
@@ -95,7 +167,13 @@ class _AccountsScreenState extends State<AccountsScreen> {
 
   Future<void> _copy(Account a) async {
     await Clipboard.setData(ClipboardData(text: a.currentCode()));
+    a.used++;
+    if (appPrefs.settings['mask'] == 'tap') {
+      _revealedUntil[a.id] = DateTime.now().add(const Duration(seconds: 15));
+    }
+    unawaited(_save());
     if (!mounted) return;
+    setState(() {});
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Code copié'), duration: Duration(seconds: 2)),
     );
@@ -104,7 +182,9 @@ class _AccountsScreenState extends State<AccountsScreen> {
   @override
   Widget build(BuildContext context) {
     final now = DateTime.now();
-    return Scaffold(
+    return Listener(
+      onPointerDown: (_) => _lastTouch = DateTime.now(),
+      child: Scaffold(
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _add,
         backgroundColor: AppColors.a1,
@@ -115,7 +195,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
       body: SafeArea(
         child: Column(
           children: [
-            _Header(count: _accounts.length, onLock: _lock),
+            _Header(count: _accounts.length, onLock: () => _lock(), onSettings: _openSettings),
             Expanded(
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(16, 14, 16, 100),
@@ -146,17 +226,25 @@ class _AccountsScreenState extends State<AccountsScreen> {
                     ),
                   ),
                   for (final a in _visible)
-                    _AccountCard(account: a, now: now, onCopy: () => _copy(a), onEdit: () => _edit(a)),
+                    _AccountCard(
+                      account: a,
+                      now: now,
+                      hidden: _isHidden(a),
+                      showNext: appPrefs.settings['showNext'] == 'oui',
+                      onTap: () => _toggleReveal(a),
+                      onCopy: () => _copy(a),
+                      onEdit: () => _edit(a),
+                    ),
                   if (_visible.isEmpty)
                     Padding(
                       padding: const EdgeInsets.all(40),
                       child: Text(_accounts.isEmpty ? 'Aucun compte. Touchez « Ajouter » pour commencer.' : 'Aucun compte ne correspond.',
                           textAlign: TextAlign.center,
-                          style: const TextStyle(color: AppColors.muted)),
+                          style: TextStyle(color: AppColors.muted)),
                     ),
                   const SizedBox(height: 16),
-                  const Text(
-                    'Version de test (phase 2) : imports. Gardez encore vos anciennes apps.',
+                  Text(
+                    'Version de test (phase 3). Touchez un compte pour afficher son code.',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: AppColors.muted, fontSize: 12),
                   ),
@@ -166,20 +254,22 @@ class _AccountsScreenState extends State<AccountsScreen> {
           ],
         ),
       ),
+    ),
     );
   }
 }
 
 class _Header extends StatelessWidget {
-  const _Header({required this.count, required this.onLock});
+  const _Header({required this.count, required this.onLock, required this.onSettings});
   final int count;
   final VoidCallback onLock;
+  final VoidCallback onSettings;
 
   @override
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: AppColors.line)),
       ),
       child: Row(
@@ -192,7 +282,7 @@ class _Header extends StatelessWidget {
               border: Border.all(color: AppColors.line),
               borderRadius: BorderRadius.circular(14),
             ),
-            child: const Icon(Icons.verified_user_outlined, color: AppColors.accent),
+            child: Icon(Icons.verified_user_outlined, color: AppColors.accent),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -213,7 +303,7 @@ class _Header extends StatelessWidget {
                         border: Border.all(color: AppColors.ok.withValues(alpha: 0.35)),
                         borderRadius: BorderRadius.circular(99),
                       ),
-                      child: const Text('Sécurisé',
+                      child: Text('Sécurisé',
                           style: TextStyle(
                               color: AppColors.ok, fontSize: 12, fontWeight: FontWeight.w600)),
                     ),
@@ -221,9 +311,14 @@ class _Header extends StatelessWidget {
                 ),
                 const SizedBox(height: 2),
                 Text('$count comptes 2FA dans le coffre',
-                    style: const TextStyle(color: AppColors.muted, fontSize: 13)),
+                    style: TextStyle(color: AppColors.muted, fontSize: 13)),
               ],
             ),
+          ),
+          IconButton(
+            onPressed: onSettings,
+            tooltip: 'Paramètres',
+            icon: Icon(Icons.settings_outlined, color: AppColors.muted),
           ),
           OutlinedButton.icon(
             onPressed: onLock,
@@ -243,9 +338,20 @@ class _Header extends StatelessWidget {
 }
 
 class _AccountCard extends StatelessWidget {
-  const _AccountCard({required this.account, required this.now, required this.onCopy, required this.onEdit});
+  const _AccountCard({
+    required this.account,
+    required this.now,
+    required this.hidden,
+    required this.showNext,
+    required this.onTap,
+    required this.onCopy,
+    required this.onEdit,
+  });
   final Account account;
   final DateTime now;
+  final bool hidden;
+  final bool showNext;
+  final VoidCallback onTap;
   final VoidCallback onCopy;
   final VoidCallback onEdit;
 
@@ -256,7 +362,10 @@ class _AccountCard extends StatelessWidget {
     final hot = a.type == OtpType.totp && remaining < 6;
     final color = hot ? AppColors.warn : AppColors.accent;
     final gc = AppColors.group(a.group);
-    return Container(
+    return GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: Container(
       margin: const EdgeInsets.only(top: 12),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -292,20 +401,20 @@ class _AccountCard extends StatelessWidget {
                       onPressed: onEdit,
                       tooltip: 'Modifier',
                       visualDensity: VisualDensity.compact,
-                      icon: const Icon(Icons.more_horiz, color: AppColors.muted, size: 20),
+                      icon: Icon(Icons.more_horiz, color: AppColors.muted, size: 20),
                     ),
                   ],
                 ),
                 const SizedBox(height: 2),
-                Text(a.label, style: const TextStyle(color: AppColors.muted, fontSize: 13)),
+                Text(a.label, style: TextStyle(color: AppColors.muted, fontSize: 13)),
                 const SizedBox(height: 8),
                 Row(
                   children: [
                     Text(
-                      Otp.format(a.currentCode(now)),
+                      hidden ? (a.digits == 8 ? '•••• ••••' : '••• •••') : Otp.format(a.currentCode(now)),
                       style: TextStyle(
                         fontFamily: 'monospace',
-                        fontSize: 26,
+                        fontSize: AppColors.codeSize,
                         fontWeight: FontWeight.w700,
                         color: color,
                         fontFeatures: const [FontFeature.tabularFigures()],
@@ -324,7 +433,17 @@ class _AccountCard extends StatelessWidget {
                     ),
                     const SizedBox(width: 5),
                     Text('${remaining}s',
-                        style: const TextStyle(color: AppColors.muted, fontSize: 12)),
+                        style: TextStyle(color: AppColors.muted, fontSize: 12)),
+                    if (showNext && !hidden && a.type == OtpType.totp) ...[
+                      const SizedBox(width: 10),
+                      Flexible(
+                        child: Text(
+                          'puis ${Otp.format(a.currentCode(now.add(Duration(seconds: a.period))))}',
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: AppColors.muted, fontSize: 13),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ],
@@ -336,12 +455,13 @@ class _AccountCard extends StatelessWidget {
             icon: const Icon(Icons.copy_rounded),
             style: IconButton.styleFrom(
               minimumSize: const Size(48, 48),
-              side: const BorderSide(color: AppColors.line),
+              side: BorderSide(color: AppColors.line),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
             ),
           ),
         ],
       ),
+    ),
     );
   }
 }

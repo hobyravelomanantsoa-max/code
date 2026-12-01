@@ -17,7 +17,7 @@ class GradientButton extends StatelessWidget {
       opacity: enabled || busy ? 1 : 0.5,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          gradient: const LinearGradient(colors: [AppColors.a1, AppColors.a2]),
+          gradient: LinearGradient(colors: [AppColors.a1, AppColors.a2]),
           borderRadius: BorderRadius.circular(14),
           boxShadow: [
             BoxShadow(color: AppColors.a1.withValues(alpha: 0.45), blurRadius: 24, offset: const Offset(0, 10), spreadRadius: -10),

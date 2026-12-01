@@ -146,7 +146,7 @@ class _AddAccountScreenState extends State<AddAccountScreen> {
           if (_msg != null)
             Padding(
               padding: const EdgeInsets.only(top: 12),
-              child: Text(_msg!, textAlign: TextAlign.center, style: const TextStyle(color: AppColors.warn)),
+              child: Text(_msg!, textAlign: TextAlign.center, style: TextStyle(color: AppColors.warn)),
             ),
           _Section(
             title: 'Scanner avec la caméra',
@@ -257,7 +257,7 @@ class _Section extends StatelessWidget {
           children: [
             Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
             const SizedBox(height: 4),
-            Text(subtitle, style: const TextStyle(color: AppColors.muted, fontSize: 13)),
+            Text(subtitle, style: TextStyle(color: AppColors.muted, fontSize: 13)),
             const SizedBox(height: 12),
             child,
           ],

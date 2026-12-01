@@ -14,6 +14,7 @@ class Account {
     this.algorithm = OtpAlgorithm.sha1,
     this.type = OtpType.totp,
     this.counter = 0,
+    this.used = 0,
   });
 
   final String id;
@@ -26,6 +27,7 @@ class Account {
   OtpAlgorithm algorithm;
   OtpType type;
   int counter;
+  int used; // nombre de copies, pour le tri « plus utilisés »
 
   String currentCode([DateTime? time]) {
     final key = Base32.decode(secret);
@@ -49,6 +51,7 @@ class Account {
         'algorithm': algorithm.name,
         'type': type.name,
         'counter': counter,
+        'used': used,
       };
 
   factory Account.fromJson(Map<String, dynamic> j) => Account(
@@ -62,5 +65,6 @@ class Account {
         algorithm: OtpAlgorithm.values.byName(j['algorithm'] as String? ?? 'sha1'),
         type: OtpType.values.byName(j['type'] as String? ?? 'totp'),
         counter: j['counter'] as int? ?? 0,
+        used: j['used'] as int? ?? 0,
       );
 }

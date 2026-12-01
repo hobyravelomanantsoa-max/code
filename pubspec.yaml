@@ -1,7 +1,7 @@
 name: mfa_vault
 description: Coffre MFA personnel, hors ligne, pour Android.
 publish_to: 'none'
-version: 0.3.0+3
+version: 0.4.0+4
 
 environment:
   sdk: '>=3.4.0 <4.0.0'
@@ -14,6 +14,8 @@ dependencies:
   path_provider: ^2.1.4
   mobile_scanner: ^7.0.0
   image_picker: ^1.1.2
+  local_auth: ^2.3.0
+  flutter_secure_storage: ^9.2.2
 
 dev_dependencies:
   flutter_test:

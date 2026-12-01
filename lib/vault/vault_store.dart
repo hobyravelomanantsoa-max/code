@@ -51,6 +51,13 @@ class VaultStore {
     return (key, VaultData.fromJson(jsonDecode(clear) as Map<String, dynamic>));
   }
 
+  /// Ouverture avec une clé déjà connue (empreinte digitale).
+  Future<VaultData> unlockWithKey(VaultKey key) async {
+    final sealed = await file.readAsString();
+    final clear = await VaultCrypto.open(sealed, key);
+    return VaultData.fromJson(jsonDecode(clear) as Map<String, dynamic>);
+  }
+
   /// Écriture atomique : fichier temporaire puis renommage.
   Future<void> save(VaultKey key, VaultData data) async {
     final sealed = await VaultCrypto.seal(jsonEncode(data.toJson()), key);
