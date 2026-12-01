@@ -17,6 +17,15 @@ class ImportService {
     if (lower.startsWith('otpauth:')) {
       return [OtpauthUri.parse(t, id: newId(), group: group)];
     }
+    if (lower.startsWith('oraclemobileauthenticator:')) {
+      throw const FormatException(
+          "QR code réservé à Oracle Mobile Authenticator. Sur la page Oracle, cochez « Scan offline QR code » "
+          'pour afficher un QR code compatible avec les autres applications.');
+    }
+    if (lower.startsWith('otpauth-migration:') == false && lower.contains('microsoft')) {
+      throw const FormatException(
+          'QR code réservé à Microsoft Authenticator. Choisissez « Configurer une autre application » sur la page Microsoft.');
+    }
     throw const FormatException("Ce QR code n'est pas un code MFA");
   }
 

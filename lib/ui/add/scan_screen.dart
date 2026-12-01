@@ -17,6 +17,7 @@ class ScanScreen extends StatefulWidget {
 class _ScanScreenState extends State<ScanScreen> {
   final _controller = MobileScannerController(formats: const [BarcodeFormat.qrCode]);
   final Set<String> _found = {};
+  bool _warned = false;
 
   @override
   void dispose() {
@@ -28,8 +29,15 @@ class _ScanScreenState extends State<ScanScreen> {
     var added = false;
     for (final b in capture.barcodes) {
       final v = b.rawValue;
-      if (v != null && v.toLowerCase().startsWith('otpauth') && _found.add(v)) {
-        added = true;
+      if (v == null) continue;
+      final lower = v.toLowerCase();
+      if (lower.startsWith('otpauth')) {
+        if (_found.add(v)) added = true;
+      } else if (!_warned) {
+        // QR code lu mais inutilisable : on renvoie le texte pour afficher la raison.
+        _warned = true;
+        Navigator.pop(context, [v]);
+        return;
       }
     }
     if (added) {

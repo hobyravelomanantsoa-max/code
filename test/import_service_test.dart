@@ -18,6 +18,13 @@ void main() {
     expect(() => ImportService.parse('https://exemple.com'), throwsFormatException);
   });
 
+  test('QR Oracle Mobile Authenticator : message explicite', () {
+    expect(
+      () => ImportService.parse('oraclemobileauthenticator://totp/moi?issuer=idcs&OTP=xyz'),
+      throwsA(isA<FormatException>().having((e) => e.message, 'message', contains('Scan offline QR code'))),
+    );
+  });
+
   test('Écarte les doublons', () {
     final a = ImportService.parse('otpauth://totp/Site:moi?secret=JBSWY3DPEHPK3PXP');
     final b = ImportService.parse('otpauth://totp/Site:moi?secret=JBSWY3DPEHPK3PXP');
