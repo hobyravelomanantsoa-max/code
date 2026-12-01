@@ -44,7 +44,9 @@ class _LockScreenState extends State<LockScreen> {
   void initState() {
     super.initState();
     _info = widget.message;
-    if (_bioReady) {
+    // L'empreinte n'est demandée que sur action de l'utilisateur,
+    // sauf si « Demander l'empreinte à l'ouverture » est activé.
+    if (_bioReady && appPrefs.settings['bioAuto'] == 'oui') {
       _method = 'bio';
       WidgetsBinding.instance.addPostFrameCallback((_) => _bio());
     }

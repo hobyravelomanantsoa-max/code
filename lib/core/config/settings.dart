@@ -12,6 +12,7 @@ class SettingDef {
 const _yesNo = {'oui': 'Oui', 'non': 'Non'};
 
 const List<SettingDef> settingDefs = [
+  SettingDef('bioAuto', 'Sécurité', "Demander l'empreinte à l'ouverture", _yesNo, 'non'),
   SettingDef('autoLock', 'Sécurité', 'Verrouillage automatique', {'30': '30 secondes', '60': '1 minute', '300': '5 minutes', '0': 'En quittant', 'never': 'Jamais'}, '60'),
   SettingDef('unlock', 'Sécurité', 'Déverrouillage', {'pwd_bio': 'Mot de passe + empreinte', 'pwd': 'Mot de passe'}, 'pwd_bio'),
   SettingDef('wipeAfter', 'Sécurité', 'Effacement après échecs', {'off': 'Désactivé', '5': '5 tentatives', '10': '10 tentatives'}, 'off'),
